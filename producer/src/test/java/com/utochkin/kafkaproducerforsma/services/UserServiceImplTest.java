@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services;
 
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
@@ -745,7 +745,7 @@ class UserServiceImplTest {
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> userService.getAllUsers());
+        Assertions.assertThrows(ForbiddenException.class, () -> userService.getAllUsers());
     }
 
     @Test

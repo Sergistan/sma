@@ -26,14 +26,13 @@ public interface MessageMapper {
     Message toMessage(MessageDto dto, User sender, Chat chat);
 
     @Mapping(target = "text", expression = "java(dto.getUpdatedText())")
-    @Mapping(target = "sentAt", expression = "java(LocalDateTime.now())")
+    @Mapping(target = "sentAt", ignore = true)
     @Mapping(target = "sender", ignore = true)
     @Mapping(target = "chat", ignore = true)
     Message update(@MappingTarget Message message, UpdateMessageDto dto);
 
     @Mapping(target = "chatId" , expression = "java(message.getChat().getId())")
     @Mapping(target = "senderName" , expression = "java(message.getSender().getName())")
-    @Mapping(target = "sentAt", expression = "java(LocalDateTime.now())")
     MessageDto toMessageDto(Message message);
 
     @Mapping(target = "updatedText", expression = "java(updateMessage.getText())")

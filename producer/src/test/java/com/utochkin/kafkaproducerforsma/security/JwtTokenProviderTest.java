@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.security;
 
 import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.props.JwtProperties;
@@ -59,7 +59,7 @@ class JwtTokenProviderTest {
     @Test
     void refreshUserTokensWithAccessTokenThrowsAccessDenied() {
         String accessToken = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
-        Assertions.assertThrows(AccessDeniedException.class, () -> tokenProvider.refreshUserTokens(accessToken));
+        Assertions.assertThrows(ForbiddenException.class, () -> tokenProvider.refreshUserTokens(accessToken));
     }
 
     @Test

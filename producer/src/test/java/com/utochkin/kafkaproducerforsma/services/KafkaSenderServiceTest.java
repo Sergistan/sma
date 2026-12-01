@@ -1,6 +1,6 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
+import com.utochkin.common.dto.PostDto;
 import com.utochkin.kafkaproducerforsma.sender.KafkaSenderService;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;

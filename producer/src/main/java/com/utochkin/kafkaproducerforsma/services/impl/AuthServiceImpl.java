@@ -3,13 +3,14 @@ package com.utochkin.kafkaproducerforsma.services.impl;
 
 import com.utochkin.kafkaproducerforsma.dto.request.JwtRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
-import com.utochkin.kafkaproducerforsma.exceptions.BadCredentialsException;
+import com.utochkin.kafkaproducerforsma.exceptions.InvalidCredentialsException;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.AuthService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
 
@@ -27,7 +28,7 @@ public class AuthServiceImpl implements AuthService {
         try {
             authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(loginRequest.getName(), loginRequest.getPassword()));
         } catch (BadCredentialsException e) {
-            throw new BadCredentialsException();
+            throw new InvalidCredentialsException();
         }
         User user = userService.findByName(loginRequest.getName());
         jwtResponse.setId(user.getId());

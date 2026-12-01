@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services.impl;
 
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.common.dto.PostDto;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
@@ -26,6 +26,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
@@ -65,7 +67,7 @@ public class PostServiceImpl implements PostService {
         postRepository.save(createdPost);
         PostDto savedPostDto = postMapper.toDto(createdPost);
 
-        kafkaSenderService.send(savedPostDto, user.getId());
+        sendNotificationAfterCommit(savedPostDto, user.getId());
 
         return savedPostDto;
     }
@@ -101,7 +103,7 @@ public class PostServiceImpl implements PostService {
         postRepository.save(updatePost);
         PostDto updatedPostDto = postMapper.toDto(updatePost);
 
-        kafkaSenderService.send(updatedPostDto, post.getUser().getId());
+        sendNotificationAfterCommit(updatedPostDto, post.getUser().getId());
 
         return updatedPostDto;
     }
@@ -134,19 +136,32 @@ public class PostServiceImpl implements PostService {
         return postMapper.toListDto(postRepository.findAll());
     }
 
-    public Post checkAccessReturnPostId(Long postId) throws AccessDeniedException, PostNotFoundException {
+    private void sendNotificationAfterCommit(PostDto postDto, Long authorId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    kafkaSenderService.send(postDto, authorId);
+                }
+            });
+        } else {
+            kafkaSenderService.send(postDto, authorId);
+        }
+    }
+
+    public Post checkAccessReturnPostId(Long postId) throws ForbiddenException, PostNotFoundException {
         Post post = postRepository.findById(postId).orElseThrow(PostNotFoundException::new);
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         if (!name.equals(post.getUser().getName())) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         } else return post;
     }
 
-    public void checkAccessByAdmin() throws AccessDeniedException {
+    public void checkAccessByAdmin() throws ForbiddenException {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         List<String> allNameAdmins = userRepository.getAllNameAdmins();
         if (allNameAdmins.stream().noneMatch(x -> x.equals(name))) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
     }
 

@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.security;
 
 
 import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
@@ -67,7 +67,7 @@ public class JwtTokenProvider {
     public JwtResponse refreshUserTokens(final String refreshToken) {
         JwtResponse jwtResponse = new JwtResponse();
         if (!validateToken(refreshToken, "refresh")) {
-            throw new AccessDeniedException("Access denied");
+            throw new ForbiddenException("Access denied");
         }
         Long userId = Long.valueOf(getId(refreshToken));
         User user = userService.getById(userId);

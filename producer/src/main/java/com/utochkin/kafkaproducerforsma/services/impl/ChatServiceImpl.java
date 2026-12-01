@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.services.impl;
 
 import com.utochkin.kafkaproducerforsma.dto.ChatDto;
 import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ChatNotFoundException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
@@ -44,7 +44,7 @@ public class ChatServiceImpl implements ChatService {
         Chat chatById = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
 
         if (chatById.getUsers().stream().map(User::getName).noneMatch(x -> x.equals(name))) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
 
         ChatDto chatDto = chatMapper.toDto(chatById);
@@ -73,7 +73,7 @@ public class ChatServiceImpl implements ChatService {
         User secondUser = userService.getById(chatDto.getSecondUserId());
 
         if ((!name.equals(firstUser.getName())) && (!(name.equals(secondUser.getName())))) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
 
         if (!firstUser.getFriends().contains(secondUser)) {
@@ -115,7 +115,7 @@ public class ChatServiceImpl implements ChatService {
         User oneManChat = chat.getUsers().stream().findFirst().orElseThrow(UserNotFoundException::new);
 
         if (!oneManChat.getFriends().contains(user)) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
 
         chat.getUsers().add(user);
@@ -132,7 +132,7 @@ public class ChatServiceImpl implements ChatService {
         Chat chat = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
 
         if (!chat.getUsers().contains(user)) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
 
         chat.getUsers().remove(user);
@@ -171,20 +171,20 @@ public class ChatServiceImpl implements ChatService {
         return chatMapper.toListDto(chatRepository.findAll());
     }
 
-    public void checkAccessByChatId(Long chatId) throws AccessDeniedException, ChatNotFoundException {
+    public void checkAccessByChatId(Long chatId) throws ForbiddenException, ChatNotFoundException {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         Chat chat = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
         Set<User> users = chat.getUsers();
         if (users.stream().map(User::getName).noneMatch(x -> x.equals(name))) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
     }
 
-    public void checkAccessByAdmin() throws AccessDeniedException {
+    public void checkAccessByAdmin() throws ForbiddenException {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         List<String> allNameAdmins = userRepository.getAllNameAdmins();
         if (allNameAdmins.stream().noneMatch(x -> x.equals(name))) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
     }
 }

@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services.impl;
 
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ChatNotFoundException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
@@ -167,11 +167,11 @@ public class UserServiceImpl implements UserService {
         return Collections.emptyList();
     }
 
-    public void checkAccessByAdmin() throws AccessDeniedException {
+    public void checkAccessByAdmin() throws ForbiddenException {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         List<String> allNameAdmins = userRepository.getAllNameAdmins();
         if (allNameAdmins.stream().noneMatch(x -> x.equals(name))) {
-            throw new AccessDeniedException("Error: access denied!");
+            throw new ForbiddenException("Error: access denied!");
         }
     }
 

@@ -4,8 +4,8 @@ import com.utochkin.kafkaproducerforsma.config.AppConfig;
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
 import com.utochkin.kafkaproducerforsma.dto.request.JwtRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
-import com.utochkin.kafkaproducerforsma.exceptions.BadCredentialsException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
+import com.utochkin.kafkaproducerforsma.exceptions.InvalidCredentialsException;
 import com.utochkin.kafkaproducerforsma.exceptions.controllerAdvice.ExceptionControllerAdvice;
 import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
 import com.utochkin.kafkaproducerforsma.models.Role;
@@ -88,7 +88,7 @@ class AuthControllerTest {
     void loginBadCredentials() throws Exception {
         JwtRequest jwtRequest = JwtRequest.builder().name("S").password("1").build();
 
-        doThrow(new BadCredentialsException()).when(authService).login(any());
+        doThrow(new InvalidCredentialsException()).when(authService).login(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/login")
@@ -145,7 +145,7 @@ class AuthControllerTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        doThrow(new BadCredentialsException()).when(userService).createUser(any());
+        doThrow(new InvalidCredentialsException()).when(userService).createUser(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/register")
@@ -176,7 +176,7 @@ class AuthControllerTest {
 
     @Test
     void refreshAccessDenied() throws Exception {
-        doThrow(new AccessDeniedException("Access denied")).when(authService).refresh(anyString());
+        doThrow(new ForbiddenException("Access denied")).when(authService).refresh(anyString());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/refresh")
@@ -189,7 +189,7 @@ class AuthControllerTest {
 
     @Test
     void refreshBadCredentials() throws Exception {
-        doThrow(new BadCredentialsException()).when(authService).refresh(anyString());
+        doThrow(new InvalidCredentialsException()).when(authService).refresh(anyString());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/refresh")

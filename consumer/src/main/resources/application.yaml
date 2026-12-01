@@ -10,15 +10,14 @@ spring:
           auth: true
           ssl:
             enable: true
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 5000
     test-connection: true
   kafka:
-    bootstrap-servers: kafka:29092, localhost:9092
+    bootstrap-servers: localhost:9092
     consumer:
       group-id: "1"
-      key-deserializer: org.apache.kafka.common.serialization.LongDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-      properties:
-        spring.json.trusted.packages: '*'
   config:
     import: optional:file:.env[.properties]
   datasource:
@@ -31,7 +30,8 @@ spring:
     show-sql: true
 server:
   port: 8081
-
-
-
-
+sma:
+  kafka:
+    topic-notification-user: topic-notification-user
+    listener:
+      auto-startup: true

@@ -1,8 +1,8 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 import com.utochkin.kafkaproducerforsma.config.AppConfig;
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.common.dto.PostDto;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
@@ -252,7 +252,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
-    void updatePostAccessDeniedException() throws Exception {
+    void updatePostForbiddenException() throws Exception {
         PostDto postDto = PostDto.builder()
                 .id(1L)
                 .description("New description")
@@ -270,7 +270,7 @@ class PostControllerTest {
 
         MockMultipartFile postDtoFile = new MockMultipartFile("postDto", "", "application/json", asJsonString(requestParamPostDto).getBytes(StandardCharsets.UTF_8));
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(postService).updatePost(any(), any(), any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(postService).updatePost(any(), any(), any());
 
         MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart("/api/v1/post/update");
         builder.with(request -> {
@@ -321,7 +321,7 @@ class PostControllerTest {
                 .authorName("Sergey")
                 .build();
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(postService).deletePost(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(postService).deletePost(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/post/delete")

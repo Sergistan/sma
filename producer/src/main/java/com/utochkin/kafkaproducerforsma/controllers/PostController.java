@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
+import com.utochkin.common.dto.PostDto;
 import com.utochkin.kafkaproducerforsma.dto.response.ErrorResponse;
 import com.utochkin.kafkaproducerforsma.models.Post;
 import com.utochkin.kafkaproducerforsma.services.interfaces.PostService;

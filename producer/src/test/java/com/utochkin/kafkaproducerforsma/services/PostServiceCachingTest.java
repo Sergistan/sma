@@ -1,6 +1,6 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
+import com.utochkin.common.dto.PostDto;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;

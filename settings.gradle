@@ -1,3 +1,3 @@
 rootProject.name = 'SMA'
 
-include 'producer', 'consumer'
+include 'common', 'producer', 'consumer'

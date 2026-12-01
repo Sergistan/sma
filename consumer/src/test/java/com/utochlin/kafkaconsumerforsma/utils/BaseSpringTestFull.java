@@ -1,6 +1,6 @@
 package com.utochlin.kafkaconsumerforsma.utils;
 
-import com.utochlin.kafkaconsumerforsma.dto.PostDto;
+import com.utochkin.common.dto.PostDto;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;

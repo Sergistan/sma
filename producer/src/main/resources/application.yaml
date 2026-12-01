@@ -1,6 +1,6 @@
 spring:
   kafka:
-    bootstrap-servers: kafka:29092, localhost:9092
+    bootstrap-servers: localhost:9092
     producer:
       key-serializer: org.apache.kafka.common.serialization.LongSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
@@ -42,6 +42,10 @@ minio:
   secretKey: ${MINIO_SECRET_KEY}
 springdoc:
   override-with-generic-response: false
+
+sma:
+  kafka:
+    topic-notification-user: topic-notification-user
 
 
 

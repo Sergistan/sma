@@ -2,8 +2,8 @@ package com.utochkin.kafkaproducerforsma.services;
 
 import com.utochkin.kafkaproducerforsma.dto.request.JwtRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
-import com.utochkin.kafkaproducerforsma.exceptions.BadCredentialsException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
+import com.utochkin.kafkaproducerforsma.exceptions.InvalidCredentialsException;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
@@ -80,8 +80,8 @@ class AuthServiceImplTest {
                 .password("111")
                 .build();
         usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectJwtRequestName.getName(), incorrectJwtRequestName.getPassword());
-        doThrow(BadCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
-        Assertions.assertThrows(BadCredentialsException.class, () -> authService.login(incorrectJwtRequestName));
+        doThrow(InvalidCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
+        Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectJwtRequestName));
     }
 
     @Test
@@ -91,8 +91,8 @@ class AuthServiceImplTest {
                 .password("1")
                 .build();
         usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectJwtRequestPassword.getName(), incorrectJwtRequestPassword.getPassword());
-        doThrow(BadCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
-        Assertions.assertThrows(BadCredentialsException.class, () -> authService.login(incorrectJwtRequestPassword));
+        doThrow(InvalidCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
+        Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectJwtRequestPassword));
     }
 
     @Test
@@ -104,8 +104,8 @@ class AuthServiceImplTest {
 
     @Test
     void refreshAccessDenied() {
-        doThrow(AccessDeniedException.class).when(jwtTokenProvider).refreshUserTokens(anyString());
-        Assertions.assertThrows(AccessDeniedException.class, () -> authService.refresh(anyString()));
+        doThrow(ForbiddenException.class).when(jwtTokenProvider).refreshUserTokens(anyString());
+        Assertions.assertThrows(ForbiddenException.class, () -> authService.refresh(anyString()));
     }
 
 }

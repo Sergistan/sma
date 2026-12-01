@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.common.dto.PostDto;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.PostMapper;
@@ -619,7 +619,7 @@ class PostServiceImplTest {
 
         Assertions.assertFalse(user.getName().equals(post.getUser().getName()));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> postService.updatePost(post.getId(), updatePostDto, multipartFile));
+        Assertions.assertThrows(ForbiddenException.class, () -> postService.updatePost(post.getId(), updatePostDto, multipartFile));
     }
 
     @Test
@@ -1025,7 +1025,7 @@ class PostServiceImplTest {
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> postService.getAllPosts());
+        Assertions.assertThrows(ForbiddenException.class, () -> postService.getAllPosts());
     }
 
 }

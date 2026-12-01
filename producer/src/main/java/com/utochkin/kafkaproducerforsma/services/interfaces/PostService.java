@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services.interfaces;
 
 
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
+import com.utochkin.common.dto.PostDto;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
 

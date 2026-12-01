@@ -3,7 +3,7 @@ package com.utochkin.kafkaproducerforsma.controllers;
 import com.utochkin.kafkaproducerforsma.config.AppConfig;
 import com.utochkin.kafkaproducerforsma.dto.ChatDto;
 import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
@@ -102,7 +102,7 @@ class ChatControllerTest {
 
         ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(chatService).getChatById(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(chatService).getChatById(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chat/get")
@@ -150,7 +150,7 @@ class ChatControllerTest {
 
         ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(chatService).getLastMessage(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(chatService).getLastMessage(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chat/lastMessage")
@@ -202,7 +202,7 @@ class ChatControllerTest {
 
         ChatDto chatDtoRequest = new ChatDto(null, null, null, user1.getId(), user2.getId(), null);
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(chatService).createChat(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(chatService).createChat(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/chat/create")
@@ -276,7 +276,7 @@ class ChatControllerTest {
 
         ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(chatService).deleteChatById(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(chatService).deleteChatById(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/chat/delete")
@@ -319,7 +319,7 @@ class ChatControllerTest {
 
         ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), null, Set.of(user1));
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(chatService).joinChat(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(chatService).joinChat(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .put("/api/v1/chat/join")
@@ -386,7 +386,7 @@ class ChatControllerTest {
 
         ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(chatService).leaveChat(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(chatService).leaveChat(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .put("/api/v1/chat/leave")
@@ -512,7 +512,7 @@ class ChatControllerTest {
 
         ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
 
-        doThrow(new AccessDeniedException("Error: access denied!")).when(chatService).getAllMessagesInChat(any());
+        doThrow(new ForbiddenException("Error: access denied!")).when(chatService).getAllMessagesInChat(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chat/getAllMessagesInChat")

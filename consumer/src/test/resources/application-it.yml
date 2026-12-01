@@ -12,3 +12,8 @@ spring:
     producer:
       security:
         protocol: PLAINTEXT
+
+sma:
+  kafka:
+    listener:
+      auto-startup: false

@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.mappers;
 
 
-import com.utochkin.kafkaproducerforsma.dto.PostDto;
+import com.utochkin.common.dto.PostDto;
 import com.utochkin.kafkaproducerforsma.models.Post;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;

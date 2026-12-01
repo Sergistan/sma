@@ -26,3 +26,6 @@ databaseChangeLog:
   - include:
       file: /tables/create_users.sql
       relativeToChangeLogFile: true
+  - include:
+      file: /tables/alter_chats.sql
+      relativeToChangeLogFile: true

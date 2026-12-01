@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.services;
 
 import com.utochkin.kafkaproducerforsma.dto.ChatDto;
 import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.exceptions.AccessDeniedException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.mappers.ChatMapper;
 import com.utochkin.kafkaproducerforsma.mappers.MessageMapper;
@@ -125,7 +125,7 @@ class ChatServiceImplTest {
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.getChatById(chat.getId()));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getChatById(chat.getId()));
     }
 
     @Test
@@ -209,7 +209,7 @@ class ChatServiceImplTest {
         when(userService.getById(chatDto.getFirstUserId())).thenReturn(user1);
         when(userService.getById(chatDto.getSecondUserId())).thenReturn(user2);
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.createChat(chatDto));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.createChat(chatDto));
     }
 
     @Test
@@ -366,7 +366,7 @@ class ChatServiceImplTest {
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.deleteChatById(chat.getId()));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.deleteChatById(chat.getId()));
     }
 
     @Test
@@ -510,7 +510,7 @@ class ChatServiceImplTest {
 
         when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.joinChat(chat.getId()));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.joinChat(chat.getId()));
     }
 
     @Test
@@ -608,7 +608,7 @@ class ChatServiceImplTest {
         when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.leaveChat(chat.getId()));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.leaveChat(chat.getId()));
     }
 
     @Test
@@ -723,7 +723,7 @@ class ChatServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.getLastMessage(chat.getId()));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getLastMessage(chat.getId()));
     }
 
     @Test
@@ -799,7 +799,7 @@ class ChatServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.getAllMessagesInChat(chat.getId()));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllMessagesInChat(chat.getId()));
     }
 
     @Test
@@ -904,6 +904,6 @@ class ChatServiceImplTest {
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of("Tom"));
 
-        Assertions.assertThrows(AccessDeniedException.class, () -> chatService.getAllChats());
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllChats());
     }
 }
