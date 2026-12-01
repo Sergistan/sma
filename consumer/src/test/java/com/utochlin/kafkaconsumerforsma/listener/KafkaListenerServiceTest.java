@@ -13,12 +13,18 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.HashSet;
 
+/**
+ * Интеграционный тест (testcontainers): сообщение реально проходит через
+ * Kafka и попадает в листенер. Контейнер слушателя в тестах отключён
+ * (auto-startup=false), поэтому handlePostNotification вызывается вручную.
+ */
 @Transactional
 public class KafkaListenerServiceTest extends BaseSpringTestFull {
 
     @Autowired
     private PostNotificationListener listener;
 
+    // Сообщение проходит полный путь Kafka -> листенер; ключ и значение сохраняются.
     @Test
     void listen() {
         User user = User.builder()

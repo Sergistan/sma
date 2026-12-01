@@ -25,12 +25,16 @@ public interface MessageMapper {
     @Mapping(target = "chat", expression = "java(chat)")
     Message toMessage(MessageDto dto, User sender, Chat chat);
 
+    // sentAt игнорируется намеренно: редактирование сообщения не должно менять
+    // исходное время его создания.
     @Mapping(target = "text", expression = "java(dto.getUpdatedText())")
     @Mapping(target = "sentAt", ignore = true)
     @Mapping(target = "sender", ignore = true)
     @Mapping(target = "chat", ignore = true)
     Message update(@MappingTarget Message message, UpdateMessageDto dto);
 
+    // sentAt маппится из сущности автоматически по имени поля; генерировать его
+    // заново нельзя — иначе каждый ответ возвращал бы текущее время.
     @Mapping(target = "chatId" , expression = "java(message.getChat().getId())")
     @Mapping(target = "senderName" , expression = "java(message.getSender().getName())")
     MessageDto toMessageDto(Message message);

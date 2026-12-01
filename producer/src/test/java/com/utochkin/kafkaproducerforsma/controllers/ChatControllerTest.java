@@ -6,6 +6,7 @@ import com.utochkin.kafkaproducerforsma.dto.MessageDto;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +46,10 @@ class ChatControllerTest {
     private MockMvc mvc;
     @MockBean
     private ChatService chatService;
+    // Слайс @WebMvcTest не создаёт настоящий JwtTokenProvider (нет его зависимостей),
+    // поэтому мокаем — фильтр получит его и не будет ломать контекст.
+    @MockBean
+    private JwtTokenProvider jwtTokenProvider;
     @MockBean
     private MinioClient minioClient;
     @Autowired
@@ -61,6 +66,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Участник получает чат по id.
     void getChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -89,6 +95,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Чужой чат читать нельзя -> 403.
     void getChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -113,6 +120,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Последнее сообщение своего чата.
     void getLastMessageFromChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -137,6 +145,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Последнее сообщение чужого чата -> 403.
     void getLastMessageFromChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -161,6 +170,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Создание чата между друзьями.
     void createChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -189,6 +199,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Создание чата без участия текущего пользователя -> 403.
     void createChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -215,6 +226,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Создание чата не-друзьями -> 400.
     void createChatBadInputDataException() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -241,6 +253,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Удаление чата участником.
     void deleteChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -263,6 +276,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Удаление чужого чата -> 403.
     void deleteChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -287,6 +301,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Друг присоединяется к чату.
     void joinChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -311,6 +326,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Не-друг не может вступить в чат -> 403.
     void joinChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -330,6 +346,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Вступление в уже заполненный чат -> 400.
     void joinChatBadInputDataException() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -349,6 +366,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Выход из чата.
     void leaveChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -373,6 +391,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Выход из чужого чата -> 403.
     void leaveChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -397,6 +416,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    // Все чаты (только ADMIN).
     void getAllChats() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -435,6 +455,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Все чаты не-админом -> 403.
     void getAllChatsNotAdmin() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -463,6 +484,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // История сообщений своего чата.
     void getAllMessagesInChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -499,6 +521,7 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // История чужого чата -> 403.
     void getAllMessagesInChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)

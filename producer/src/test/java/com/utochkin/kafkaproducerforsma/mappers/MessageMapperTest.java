@@ -10,10 +10,15 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 
+/**
+ * Регрессионные тесты маппера сообщений: раньше sentAt при чтении и
+ * обновлении перезаписывался текущим временем (LocalDateTime.now()).
+ */
 class MessageMapperTest {
 
     private final MessageMapper messageMapper = new MessageMapperImpl();
 
+    // При чтении сообщения sentAt берётся из сущности, а не генерируется заново.
     @Test
     void toMessageDtoMapsSentAtFromEntity() {
         LocalDateTime sentAt = LocalDateTime.of(2024, 1, 12, 13, 56);
@@ -32,6 +37,7 @@ class MessageMapperTest {
         Assertions.assertEquals(1L, dto.getChatId());
     }
 
+    // Редактирование текста не должно менять исходное время создания.
     @Test
     void updatePreservesOriginalSentAt() {
         LocalDateTime sentAt = LocalDateTime.of(2024, 1, 12, 13, 56);

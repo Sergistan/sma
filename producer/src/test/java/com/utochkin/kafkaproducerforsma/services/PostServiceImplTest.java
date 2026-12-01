@@ -1,21 +1,18 @@
 package com.utochkin.kafkaproducerforsma.services;
 
 import com.utochkin.common.dto.PostDto;
-import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.PostMapper;
 import com.utochkin.kafkaproducerforsma.models.Post;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
-import com.utochkin.kafkaproducerforsma.props.MinioProperties;
 import com.utochkin.kafkaproducerforsma.repository.PostRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.sender.KafkaSenderService;
 import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
-import io.minio.*;
-import io.minio.errors.*;
-import io.minio.http.Method;
+import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,7 +25,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -36,17 +32,15 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.FileInputStream;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.InvalidKeyException;
-import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.*;
 
 import static org.mockito.Mockito.*;
 
+/**
+ * Юнит-тесты сервиса постов. Хранилище картинок подменяется моком
+ * ImageStorageService, поэтому ни один тест не ходит в MinIO.
+ */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class PostServiceImplTest {
@@ -59,13 +53,11 @@ class PostServiceImplTest {
     @Mock
     private UserRepository userRepository;
     @Mock
-    private MinioClient minioClient;
-    @Mock
-    private MinioProperties minioProperties;
-    @Mock
-    private MultipartFile multipartFile;
+    private ImageStorageService imageStorageService;
     @Mock
     private KafkaSenderService kafkaSenderService;
+    @Mock
+    private MultipartFile multipartFile;
     @Mock
     private SecurityContext securityContext;
     @Mock
@@ -74,8 +66,12 @@ class PostServiceImplTest {
     private PageRequest pageRequest;
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
+    private static final String IMAGE_NAME = "UUID + Date + picture_for_test.jpg";
+    private static final String IMAGE_URL = "http://localhost:9000/images/UUID_Date_picture_for_test.jpg";
+
+    // Создание поста с картинкой: хранилище возвращает имя и presigned-ссылку.
     @Test
-    void createPostWithMultipartFile() throws IOException, ServerException, InsufficientDataException, ErrorResponseException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
+    void createPostWithMultipartFile() {
         PostDto postDto = PostDto.builder()
                 .description("New description")
                 .message("New message")
@@ -98,8 +94,6 @@ class PostServiceImplTest {
                 .followers(Collections.emptySet())
                 .build();
 
-        when(multipartFile.getInputStream()).thenReturn(new FileInputStream("src/test/resources/picture_for_test.jpg"));
-
         when(postMapper.toEntity(postDto)).thenReturn(post);
 
         doReturn(user.getName()).when(authentication).getName();
@@ -108,26 +102,12 @@ class PostServiceImplTest {
 
         when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
 
-        Assertions.assertFalse(multipartFile.isEmpty());
+        // Хранилище возвращает уникальное имя и presigned-ссылку.
+        when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
+        when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        when(minioProperties.getBucket()).thenReturn("images");
-        when(minioClient.bucketExists(BucketExistsArgs.builder().bucket(minioProperties.getBucket()).build())).thenReturn(true);
-
-        when(multipartFile.getContentType()).thenReturn(Files.probeContentType(Path.of("src/test/resources/picture_for_test.jpg")));
-
-        when(multipartFile.getOriginalFilename()).thenReturn("UUID + Date + picture_for_test.jpg");
-        FileInputStream fileInputStream = new FileInputStream("src/test/resources/picture_for_test.jpg");
-
-        when(minioClient.putObject(PutObjectArgs.builder().stream(fileInputStream, fileInputStream.available(), -1)
-                .bucket(minioProperties.getBucket()).object("UUID + Date + picture_for_test.jpg").build()))
-                .thenReturn(new ObjectWriteResponse(null, "images", null, "UUID + Date + picture_for_test.jpg", null, null));
-
-        when(minioClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().method(Method.GET).bucket(minioProperties.getBucket())
-                .object("UUID + Date + picture_for_test.jpg")
-                .build())).thenReturn("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
-
-        post.setImageName("UUID + Date + picture_for_test.jpg");
-        post.setImageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
+        post.setImageName(IMAGE_NAME);
+        post.setImageLink(IMAGE_URL);
         post.setUser(user);
 
         PostDto postDtoWithPicture = PostDto.builder()
@@ -135,8 +115,8 @@ class PostServiceImplTest {
                 .createdAt(LocalDateTime.now())
                 .description("New description")
                 .message("New message")
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
+                .imageName(IMAGE_NAME)
+                .imageLink(IMAGE_URL)
                 .build();
 
         when(postMapper.toDto(post)).thenReturn(postDtoWithPicture);
@@ -146,8 +126,9 @@ class PostServiceImplTest {
         verify(kafkaSenderService, times(1)).send(postDtoWithPicture, user.getId());
     }
 
+    // Создание поста без картинки: хранилище не вызывается вовсе.
     @Test
-    void createPostWithOutMultipartFile() throws IOException {
+    void createPostWithOutMultipartFile() {
         PostDto postDto = PostDto.builder()
                 .description("New description")
                 .message("New message")
@@ -177,8 +158,6 @@ class PostServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
 
         when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
-
-        Assertions.assertNull(multipartFile.getBytes());
 
         post.setImageName(null);
         post.setImageLink(null);
@@ -198,10 +177,13 @@ class PostServiceImplTest {
         Assertions.assertEquals(postDtoWithPicture, postService.createPost(postDto, null));
         verify(postRepository, times(1)).save(post);
         verify(kafkaSenderService, times(1)).send(postDtoWithPicture, user.getId());
+        // Без файла хранилище не должно вызываться вовсе.
+        verify(imageStorageService, never()).uploadImage(any());
     }
 
+    // Сбой загрузки картинки: пост не сохраняется и в Kafka ничего не уходит.
     @Test
-    void createPostWithMultipartFileNotCreateBucket() throws IOException, ServerException, InsufficientDataException, ErrorResponseException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
+    void createPostWhenImageUploadFails() {
         PostDto postDto = PostDto.builder()
                 .description("New description")
                 .message("New message")
@@ -224,8 +206,6 @@ class PostServiceImplTest {
                 .followers(Collections.emptySet())
                 .build();
 
-        when(multipartFile.getInputStream()).thenReturn(new FileInputStream("src/test/resources/picture_for_test.jpg"));
-
         when(postMapper.toEntity(postDto)).thenReturn(post);
 
         doReturn(user.getName()).when(authentication).getName();
@@ -234,211 +214,16 @@ class PostServiceImplTest {
 
         when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
 
-        Assertions.assertFalse(multipartFile.isEmpty());
+        when(imageStorageService.uploadImage(multipartFile))
+                .thenThrow(new BadInputDataException("Image upload failed"));
 
-        when(minioProperties.getBucket()).thenReturn("images");
-        when(minioClient.bucketExists(BucketExistsArgs.builder().bucket(minioProperties.getBucket()).build())).thenReturn(false);
-
-        minioClient.makeBucket(MakeBucketArgs.builder().bucket(minioProperties.getBucket()).build());
-
-        when(multipartFile.getContentType()).thenReturn(Files.probeContentType(Path.of("src/test/resources/picture_for_test.jpg")));
-
-        when(multipartFile.getOriginalFilename()).thenReturn("UUID + Date + picture_for_test.jpg");
-
-        FileInputStream fileInputStream = new FileInputStream("src/test/resources/picture_for_test.jpg");
-
-        when(minioClient.putObject(PutObjectArgs.builder().stream(fileInputStream, fileInputStream.available(), -1)
-                .bucket(minioProperties.getBucket()).object("UUID + Date + picture_for_test.jpg").build()))
-                .thenReturn(new ObjectWriteResponse(null, "images", null, "UUID + Date + picture_for_test.jpg", null, null));
-
-        when(minioClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().method(Method.GET).bucket(minioProperties.getBucket())
-                .object("UUID + Date + picture_for_test.jpg")
-                .build())).thenReturn("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
-
-        post.setImageName("UUID + Date + picture_for_test.jpg");
-        post.setImageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
-        post.setUser(user);
-
-        PostDto postDtoWithPicture = PostDto.builder()
-                .id(1L)
-                .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
-                .build();
-
-        when(postMapper.toDto(post)).thenReturn(postDtoWithPicture);
-
-        Assertions.assertEquals(postDtoWithPicture, postService.createPost(postDto, multipartFile));
-        verify(postRepository, times(1)).save(post);
-        verify(kafkaSenderService, times(1)).send(postDtoWithPicture, user.getId());    }
-
-    @Test
-    void createPostWithMultipartFileAlreadyCreateBucket() throws IOException, ServerException, InsufficientDataException, ErrorResponseException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
-        PostDto postDto = PostDto.builder()
-                .description("New description")
-                .message("New message")
-                .build();
-
-        Post post = Post.builder()
-                .id(1L)
-                .description("New description")
-                .message("New message")
-                .createdAt(LocalDateTime.now())
-                .build();
-
-        User user = User.builder()
-                .id(1L)
-                .name("Sergey")
-                .password(passwordEncoder.encode("111"))
-                .email("sergistan.utochkin@yandex.ru")
-                .role(Role.ROLE_USER)
-                .friends(Collections.emptySet())
-                .followers(Collections.emptySet())
-                .build();
-
-        PostDto postDtoWithPicture = PostDto.builder()
-                .id(1L)
-                .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
-                .build();
-
-        when(postMapper.toEntity(postDto)).thenReturn(post);
-
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
-
-        Assertions.assertFalse(multipartFile.isEmpty());
-
-        when(minioProperties.getBucket()).thenReturn("images");
-
-        doThrow(BadInputDataException.class).when(minioClient).bucketExists(any());
-
+        // Сбой загрузки картинки: пост не сохраняется и в Kafka ничего не уходит.
         Assertions.assertThrows(BadInputDataException.class, () -> postService.createPost(postDto, multipartFile));
-        verify(postRepository, never()).save(post);
-        verify(kafkaSenderService, never()).send(postDtoWithPicture, user.getId());
+        verify(postRepository, never()).save(any());
+        verify(kafkaSenderService, never()).send(any(), anyLong());
     }
 
-    @Test
-    void createPostWithMultipartFileNotValid() throws IOException, ServerException, InsufficientDataException, ErrorResponseException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
-        PostDto postDto = PostDto.builder()
-                .description("New description")
-                .message("New message")
-                .build();
-
-        Post post = Post.builder()
-                .id(1L)
-                .description("New description")
-                .message("New message")
-                .createdAt(LocalDateTime.now())
-                .build();
-
-        User user = User.builder()
-                .id(1L)
-                .name("Sergey")
-                .password(passwordEncoder.encode("111"))
-                .email("sergistan.utochkin@yandex.ru")
-                .role(Role.ROLE_USER)
-                .friends(Collections.emptySet())
-                .followers(Collections.emptySet())
-                .build();
-
-        when(postMapper.toEntity(postDto)).thenReturn(post);
-
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
-
-        Assertions.assertFalse(multipartFile.isEmpty());
-
-        when(minioProperties.getBucket()).thenReturn("images");
-
-        when(minioClient.bucketExists(BucketExistsArgs.builder().bucket(minioProperties.getBucket()).build())).thenReturn(true);
-
-        when(multipartFile.getContentType()).thenReturn(Files.probeContentType(Path.of("src/test/resources/text.txt")));
-
-        PostDto postDtoWithPicture = PostDto.builder()
-                .id(1L)
-                .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
-                .build();
-
-        Assertions.assertThrows(BadInputDataException.class, () -> postService.createPost(postDto, multipartFile));
-        verify(postRepository, never()).save(post);
-        verify(kafkaSenderService, never()).send(postDtoWithPicture, user.getId());
-    }
-
-    @Test
-    void createPostWithMultipartFileNotSaveImage() throws IOException, ServerException, InsufficientDataException, ErrorResponseException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
-        PostDto postDto = PostDto.builder()
-                .description("New description")
-                .message("New message")
-                .build();
-
-        Post post = Post.builder()
-                .id(1L)
-                .description("New description")
-                .message("New message")
-                .createdAt(LocalDateTime.now())
-                .build();
-
-        User user = User.builder()
-                .id(1L)
-                .name("Sergey")
-                .password(passwordEncoder.encode("111"))
-                .email("sergistan.utochkin@yandex.ru")
-                .role(Role.ROLE_USER)
-                .friends(Collections.emptySet())
-                .followers(Collections.emptySet())
-                .build();
-
-        when(multipartFile.getInputStream()).thenReturn(new FileInputStream("src/test/resources/picture_for_test.jpg"));
-
-        when(postMapper.toEntity(postDto)).thenReturn(post);
-
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
-
-        Assertions.assertFalse(multipartFile.isEmpty());
-
-        when(minioProperties.getBucket()).thenReturn("images");
-        when(minioClient.bucketExists(BucketExistsArgs.builder().bucket(minioProperties.getBucket()).build())).thenReturn(true);
-
-        when(multipartFile.getContentType()).thenReturn(Files.probeContentType(Path.of("src/test/resources/picture_for_test.jpg")));
-
-        when(multipartFile.getOriginalFilename()).thenReturn("UUID + Date + picture_for_test.jpg");
-
-        doThrow(BadInputDataException.class).when(minioClient).putObject(any());
-
-        PostDto postDtoWithPicture = PostDto.builder()
-                .id(1L)
-                .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
-                .build();
-
-        Assertions.assertThrows(BadInputDataException.class, () -> postService.createPost(postDto, multipartFile));
-        verify(postRepository, never()).save(post);
-        verify(kafkaSenderService, never()).send(postDtoWithPicture, user.getId());
-    }
-
+    // Чтение поста по id.
     @Test
     void getPost() {
         User user = User.builder()
@@ -457,8 +242,8 @@ class PostServiceImplTest {
                 .createdAt(LocalDateTime.now())
                 .description("New description")
                 .message("New message")
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
+                .imageName(IMAGE_NAME)
+                .imageLink(IMAGE_URL)
                 .user(user)
                 .build();
 
@@ -481,14 +266,16 @@ class PostServiceImplTest {
         Assertions.assertEquals(postDto, postService.getPost(post.getId()));
     }
 
+    // Чтение несуществующего поста -> 404.
     @Test
     void getNotExistPost() {
         doThrow(PostNotFoundException.class).when(postRepository).findById(anyLong());
         Assertions.assertThrows(PostNotFoundException.class, () -> postService.getPost(anyLong()));
     }
 
+    // Автор меняет пост: новая картинка загружается, старая удаляется.
     @Test
-    void updatePost() throws IOException, ServerException, InsufficientDataException, ErrorResponseException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
+    void updatePost() {
         User user = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -500,6 +287,7 @@ class PostServiceImplTest {
                 .posts(new ArrayList<>())
                 .build();
 
+        // В старом посте была картинка с другим именем.
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
@@ -533,31 +321,11 @@ class PostServiceImplTest {
 
         when(postMapper.toEntity(updatePostDto)).thenReturn(updatePost);
 
-        when(multipartFile.getInputStream()).thenReturn(new FileInputStream("src/test/resources/picture_for_test.jpg"));
+        when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
+        when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        Assertions.assertFalse(multipartFile.isEmpty());
-
-        when(minioProperties.getBucket()).thenReturn("images");
-        when(minioClient.bucketExists(BucketExistsArgs.builder().bucket(minioProperties.getBucket()).build())).thenReturn(true);
-
-        when(multipartFile.getContentType()).thenReturn(Files.probeContentType(Path.of("src/test/resources/picture_for_test.jpg")));
-
-        when(multipartFile.getOriginalFilename()).thenReturn("UUID + Date + picture_for_test.jpg");
-
-        FileInputStream fileInputStream = new FileInputStream("src/test/resources/picture_for_test.jpg");
-
-        when(minioClient.putObject(PutObjectArgs.builder().stream(fileInputStream, fileInputStream.available(), -1)
-                .bucket(minioProperties.getBucket()).object("UUID + Date + picture_for_test.jpg").build()))
-                .thenReturn(new ObjectWriteResponse(null, "images", null, "UUID + Date + picture_for_test.jpg", null, null));
-
-        when(minioClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().method(Method.GET).bucket(minioProperties.getBucket())
-                .object("UUID + Date + picture_for_test.jpg")
-                .build())).thenReturn("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
-
-        updatePost.setImageName("UUID + Date + picture_for_test.jpg");
-        updatePost.setImageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
-
-        Assertions.assertNotNull(post.getImageName());
+        updatePost.setImageName(IMAGE_NAME);
+        updatePost.setImageLink(IMAGE_URL);
 
         updatePost.setId(post.getId());
         updatePost.setUser(post.getUser());
@@ -567,18 +335,20 @@ class PostServiceImplTest {
                 .createdAt(updatePost.getCreatedAt())
                 .description(updatePost.getDescription())
                 .message(updatePost.getMessage())
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
+                .imageName(IMAGE_NAME)
+                .imageLink(IMAGE_URL)
                 .build();
 
         when(postMapper.toDto(updatePost)).thenReturn(updatePostDtoWithPicture);
 
         Assertions.assertEquals(updatePostDtoWithPicture, postService.updatePost(post.getId(), updatePostDto, multipartFile));
-        verify(minioClient, times(1)).removeObject(RemoveObjectArgs.builder().bucket(minioProperties.getBucket()).object("UUID + Date + picture.jpg").build());
+        // Старая картинка должна быть удалена из хранилища.
+        verify(imageStorageService, times(1)).deleteImage("UUID + Date + picture.jpg");
         verify(postRepository, times(1)).save(updatePost);
         verify(kafkaSenderService, times(1)).send(updatePostDtoWithPicture, user.getId());
     }
 
+    // Чужой пост менять нельзя -> ForbiddenException.
     @Test
     void updatePostAccessDenied() {
         User user = User.builder()
@@ -619,11 +389,13 @@ class PostServiceImplTest {
 
         Assertions.assertFalse(user.getName().equals(post.getUser().getName()));
 
+        // Чужой пост менять нельзя.
         Assertions.assertThrows(ForbiddenException.class, () -> postService.updatePost(post.getId(), updatePostDto, multipartFile));
     }
 
+    // Пост изначально без картинки: при обновлении удалять из хранилища нечего.
     @Test
-    void updatePostWhenInitiallyWasNoImage() throws IOException, ServerException, InsufficientDataException, ErrorResponseException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
+    void updatePostWhenInitiallyWasNoImage() {
         User user = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -668,29 +440,11 @@ class PostServiceImplTest {
 
         when(postMapper.toEntity(updatePostDto)).thenReturn(updatePost);
 
-        when(multipartFile.getInputStream()).thenReturn(new FileInputStream("src/test/resources/picture_for_test.jpg"));
+        when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
+        when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        Assertions.assertFalse(multipartFile.isEmpty());
-
-        when(minioProperties.getBucket()).thenReturn("images");
-        when(minioClient.bucketExists(BucketExistsArgs.builder().bucket(minioProperties.getBucket()).build())).thenReturn(true);
-
-        when(multipartFile.getContentType()).thenReturn(Files.probeContentType(Path.of("src/test/resources/picture_for_test.jpg")));
-
-        when(multipartFile.getOriginalFilename()).thenReturn("UUID + Date + picture_for_test.jpg");
-
-        FileInputStream fileInputStream = new FileInputStream("src/test/resources/picture_for_test.jpg");
-
-        when(minioClient.putObject(PutObjectArgs.builder().stream(fileInputStream, fileInputStream.available(), -1)
-                .bucket(minioProperties.getBucket()).object("UUID + Date + picture_for_test.jpg").build()))
-                .thenReturn(new ObjectWriteResponse(null, "images", null, "UUID + Date + picture_for_test.jpg", null, null));
-
-        when(minioClient.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder().method(Method.GET).bucket(minioProperties.getBucket())
-                .object("UUID + Date + picture_for_test.jpg")
-                .build())).thenReturn("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
-
-        updatePost.setImageName("UUID + Date + picture_for_test.jpg");
-        updatePost.setImageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg");
+        updatePost.setImageName(IMAGE_NAME);
+        updatePost.setImageLink(IMAGE_URL);
 
         updatePost.setId(post.getId());
         updatePost.setUser(post.getUser());
@@ -700,20 +454,22 @@ class PostServiceImplTest {
                 .createdAt(updatePost.getCreatedAt())
                 .description(updatePost.getDescription())
                 .message(updatePost.getMessage())
-                .imageName("UUID + Date + picture_for_test.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
+                .imageName(IMAGE_NAME)
+                .imageLink(IMAGE_URL)
                 .build();
 
         when(postMapper.toDto(updatePost)).thenReturn(updatePostDtoWithPicture);
 
         Assertions.assertEquals(updatePostDtoWithPicture, postService.updatePost(post.getId(), updatePostDto, multipartFile));
-        verify(minioClient, never()).removeObject(RemoveObjectArgs.builder().bucket(minioProperties.getBucket()).object("UUID + Date + picture.jpg").build());
+        // Раньше картинки не было — удалять из хранилища нечего.
+        verify(imageStorageService, never()).deleteImage(any());
         verify(postRepository, times(1)).save(updatePost);
         verify(kafkaSenderService, times(1)).send(updatePostDtoWithPicture, user.getId());
     }
 
+    // Удаление поста с картинкой: картинка удаляется вместе с постом.
     @Test
-    void deletePostWithImage() throws ServerException, InsufficientDataException, ErrorResponseException, IOException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
+    void deletePostWithImage() {
         User user = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -745,15 +501,15 @@ class PostServiceImplTest {
 
         Assertions.assertTrue(post.getUser().getName().equals(user.getName()));
 
-        when(minioProperties.getBucket()).thenReturn("images");
-
         Assertions.assertEquals(post.getId(), postService.deletePost(post.getId()));
-        verify(minioClient, times(1)).removeObject(RemoveObjectArgs.builder().bucket(minioProperties.getBucket()).object("UUID + Date + picture.jpg").build());
+        // Картинка удаляется вместе с постом.
+        verify(imageStorageService, times(1)).deleteImage("UUID + Date + picture.jpg");
         verify(postRepository, times(1)).delete(post);
     }
 
+    // Удаление поста без картинки: хранилище не вызывается.
     @Test
-    void deletePostWithoutImage() throws ServerException, InsufficientDataException, ErrorResponseException, IOException, NoSuchAlgorithmException, InvalidKeyException, InvalidResponseException, XmlParserException, InternalException {
+    void deletePostWithoutImage() {
         User user = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -785,13 +541,12 @@ class PostServiceImplTest {
 
         Assertions.assertTrue(post.getUser().getName().equals(user.getName()));
 
-        when(minioProperties.getBucket()).thenReturn("images");
-
         Assertions.assertEquals(post.getId(), postService.deletePost(post.getId()));
-        verify(minioClient, never()).removeObject(RemoveObjectArgs.builder().bucket(minioProperties.getBucket()).object("UUID + Date + picture.jpg").build());
+        verify(imageStorageService, never()).deleteImage(any());
         verify(postRepository, times(1)).delete(post);
     }
 
+    // Лента: посты обоих подписок, порядок ASC по времени создания.
     @Test
     void getFeedUser() {
         User user1 = User.builder()
@@ -884,6 +639,7 @@ class PostServiceImplTest {
         Assertions.assertNotEquals(List.of(postDto2), postService.getFeedUser(pageRequest));
     }
 
+    // Нет подписок — лента пустая.
     @Test
     void getFeedUserWhenNotFollowers() {
         User user1 = User.builder()
@@ -892,43 +648,6 @@ class PostServiceImplTest {
                 .followers(new HashSet<>())
                 .posts(new ArrayList<>())
                 .build();
-
-        User user2 = User.builder()
-                .id(2L)
-                .name("Ilya")
-                .followers(new HashSet<>())
-                .posts(new ArrayList<>())
-                .build();
-
-        User user3 = User.builder()
-                .id(3L)
-                .name("Alina")
-                .followers(new HashSet<>())
-                .posts(new ArrayList<>())
-                .build();
-
-        Post post1 = Post.builder()
-                .id(1L)
-                .createdAt(LocalDateTime.now())
-                .description("Description 1")
-                .message("Message 1")
-                .imageName("UUID + Date + picture1.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture1.jpg")
-                .user(user2)
-                .build();
-
-        Post post2 = Post.builder()
-                .id(2L)
-                .createdAt(LocalDateTime.now().plusSeconds(30))
-                .description("Description 1")
-                .message("Message 2")
-                .imageName("UUID + Date + picture2.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture2.jpg")
-                .user(user3)
-                .build();
-
-        user2.setPosts(List.of(post1));
-        user3.setPosts(List.of(post2));
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
@@ -947,6 +666,7 @@ class PostServiceImplTest {
         Assertions.assertEquals(Collections.emptyList(), postService.getFeedUser(pageRequest));
     }
 
+    // Администратор читает все посты.
     @Test
     void getAllPosts() {
         User user1 = User.builder()
@@ -993,6 +713,7 @@ class PostServiceImplTest {
         Assertions.assertEquals(List.of(postDto), postService.getAllPosts());
     }
 
+    // Не-администратор не может читать все посты -> ForbiddenException.
     @Test
     void getAllPostsAccessDenied() {
         User user1 = User.builder()
@@ -1000,18 +721,6 @@ class PostServiceImplTest {
                 .name("Sergey")
                 .role(Role.ROLE_USER)
                 .build();
-
-        Post post = Post.builder()
-                .id(1L)
-                .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
-                .imageName("UUID + Date + picture.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture.jpg")
-                .user(user1)
-                .build();
-
-        user1.setPosts(List.of(post));
 
         User user2 = User.builder()
                 .id(2L)
@@ -1025,6 +734,7 @@ class PostServiceImplTest {
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
 
+        // Не-администратор не может читать все посты.
         Assertions.assertThrows(ForbiddenException.class, () -> postService.getAllPosts());
     }
 

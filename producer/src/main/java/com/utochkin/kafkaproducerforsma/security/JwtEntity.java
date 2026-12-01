@@ -12,6 +12,10 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 import java.util.Collections;
 
+/**
+ * Представление пользователя для Spring Security (UserDetails).
+ * Роль конвертируется в GrantedAuthority с префиксом ROLE_.
+ */
 @Data
 @Builder
 @AllArgsConstructor

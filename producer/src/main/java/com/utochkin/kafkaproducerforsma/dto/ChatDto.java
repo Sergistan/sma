@@ -17,6 +17,11 @@ import java.time.LocalDateTime;
 import java.util.Set;
 
 
+/**
+ * DTO чата. Поле users (сущности User) помечено @JsonIgnore и используется
+ * только внутри сервисов для проверок доступа; наружу отдаются лишь id
+ * участников. Id чата, время создания и lastMessage — только для чтения.
+ */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor

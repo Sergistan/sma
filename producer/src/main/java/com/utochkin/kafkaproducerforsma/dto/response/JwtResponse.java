@@ -9,6 +9,10 @@ import org.mapstruct.Builder;
 
 import java.io.Serializable;
 
+/**
+ * Ответ на логин/refresh: id и имя пользователя + пара токенов
+ * (короткоживущий accessToken и refreshToken на 30 дней).
+ */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor

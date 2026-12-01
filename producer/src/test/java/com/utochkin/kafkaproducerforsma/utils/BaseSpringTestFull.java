@@ -35,11 +35,13 @@ public class BaseSpringTestFull {
     static KafkaTemplate<Long, Object> kafkaTemplate;
     static Consumer<Long, String> kafkaConsumer;
 
+    // Читает одно сообщение из топика (используется тестами продюсера и листенера).
     protected ConsumerRecord<Long, String> readOutboundMessage(String outboundTopic) {
         kafkaConsumer.subscribe(List.of(outboundTopic));
         return KafkaTestUtils.getSingleRecord(kafkaConsumer, outboundTopic, Duration.ofSeconds(5000));
     }
 
+    // Запускает контейнеры Kafka и Redis, подключает тест к ним.
     @DynamicPropertySource
     static void kafkaProperties(DynamicPropertyRegistry registry) {
         kafkaContainer.start();

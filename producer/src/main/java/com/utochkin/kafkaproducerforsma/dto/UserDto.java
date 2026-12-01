@@ -9,6 +9,10 @@ import org.hibernate.validator.constraints.Length;
 
 import java.io.Serializable;
 
+/**
+ * DTO пользователя. Пароль помечен WRITE_ONLY: принимается в запросе
+ * регистрации, но никогда не возвращается в ответах.
+ */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor

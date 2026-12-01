@@ -56,6 +56,7 @@ class ChatServiceImplTest {
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @Test
+    // Участник получает чат.
     void getChatById() {
         User user1 = User.builder()
                 .id(1L)
@@ -102,6 +103,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Чужой чат -> Forbidden.
     void getChatByIdAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -129,6 +131,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Создание чата между друзьями.
     void createChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -179,6 +182,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Создание без участия текущего пользователя -> Forbidden.
     void createChatAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -213,6 +217,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Не-друзья не могут создать чат -> BadInputData.
     void createChatDontFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -239,6 +244,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Повторное создание чата -> BadInputData.
     void createChatAlreadyHaveChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -279,6 +285,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Удаление чата участником.
     void deleteChatById() {
         User user1 = User.builder()
                 .id(1L)
@@ -327,6 +334,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Удаление чужого чата -> Forbidden.
     void deleteChatByIdAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -370,6 +378,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Друг вступает в чат.
     void joinChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -427,6 +436,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Чат уже заполнен двумя -> BadInputData.
     void joinChatAlreadyHaveThisChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -472,6 +482,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Не-друг не вступает -> Forbidden.
     void joinChatUserCantJoinInThisChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -514,6 +525,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Выход из чата.
     void leaveChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -571,6 +583,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Выход из чужого чата -> Forbidden.
     void leaveChatAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -612,6 +625,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Последний вышел — чат удалён.
     void leaveChatWhenChatIsEmpty() {
         User user1 = User.builder()
                 .id(1L)
@@ -661,6 +675,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Последнее сообщение чата.
     void getLastMessage() {
         User user1 = User.builder()
                 .id(1L)
@@ -695,6 +710,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Чужой чат -> Forbidden.
     void getLastMessageAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -727,6 +743,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // История сообщений чата.
     void getAllMessagesInChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -771,6 +788,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Чужая история -> Forbidden.
     void getAllMessagesInChatAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -803,6 +821,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Все чаты (только ADMIN).
     void getAllChats() {
         User user1 = User.builder()
                 .id(1L)
@@ -878,6 +897,7 @@ class ChatServiceImplTest {
     }
 
     @Test
+    // Не-админ -> Forbidden.
     void getAllChatsAccessDenied() {
         User user1 = User.builder()
                 .id(1L)

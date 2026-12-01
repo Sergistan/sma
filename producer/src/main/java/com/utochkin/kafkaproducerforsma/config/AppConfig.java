@@ -1,20 +1,15 @@
 package com.utochkin.kafkaproducerforsma.config;
 
-
-import com.utochkin.kafkaproducerforsma.props.MinioProperties;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenFilter;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
-import io.minio.MinioClient;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
-import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -29,23 +24,17 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 import java.util.List;
 
+/**
+ * Конфигурация безопасности и общих бинов producer'а: OpenAPI, PasswordEncoder,
+ * AuthenticationManager и цепочка security-фильтров с JWT.
+ * MinIO вынесен в MinioConfig, кэш (Redis) настраивается автоматически
+ * через spring.cache.type=redis.
+ */
 @Configuration
 @EnableWebSecurity
-@RequiredArgsConstructor(onConstructor = @__(@Lazy))
 public class AppConfig {
 
-    private final JwtTokenProvider tokenProvider;
-    private final MinioProperties minioProperties;
-
-    @Bean
-    public MinioClient minioClient() {
-        return MinioClient.builder()
-                .endpoint(minioProperties.getUrl())
-                .credentials(minioProperties.getAccessKey(),
-                        minioProperties.getSecretKey())
-                .build();
-    }
-
+    // Спецификация OpenAPI с описанием Bearer-авторизации для Swagger UI.
     @Bean
     public OpenAPI openAPI() {
         Server server = new Server();
@@ -71,11 +60,13 @@ public class AppConfig {
                 );
     }
 
+    // BCrypt для хеширования паролей при регистрации.
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
+    // Менеджер аутентификации для проверки логина/пароля в AuthServiceImpl.
     @Bean
     public AuthenticationManager authenticationManager(
             final AuthenticationConfiguration configuration
@@ -83,8 +74,14 @@ public class AppConfig {
         return configuration.getAuthenticationManager();
     }
 
+    // JwtTokenProvider приходит ПАРАМЕТРОМ метода, а не полем конфигурации:
+    // иначе возникает цикл AppConfig -> JwtTokenProvider -> JwtUserDetailsService
+    // -> UserServiceImpl -> PasswordEncoder (бин AppConfig). При параметре метода
+    // Spring сначала создаёт сам конфиг и его простые бины, и только потом
+    // разрешает зависимость фильтра. @Lazy для этого не нужен.
     @Bean
-    public SecurityFilterChain filterChain(final HttpSecurity httpSecurity)
+    public SecurityFilterChain filterChain(final HttpSecurity httpSecurity,
+                                           final JwtTokenProvider tokenProvider)
             throws Exception {
         httpSecurity
                 .csrf(AbstractHttpConfigurer::disable)
@@ -115,6 +112,9 @@ public class AppConfig {
                                             response.getWriter()
                                                     .write("Unauthorized.");
                                         }))
+                // /ws/** остаётся публичным: HTTP-хендшейк открыт, но сама STOMP-сессия
+                // аутентифицируется интерцептором AuthChannelInterceptor на CONNECT.
+                // /actuator/health открыт, чтобы Docker HEALTHCHECK мог проверять приложение.
                 .authorizeHttpRequests(configurer ->
                         configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/actuator/health", "/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/*")
                                 .permitAll()

@@ -9,6 +9,11 @@ import org.springframework.kafka.config.TopicBuilder;
 
 import java.time.Duration;
 
+/**
+ * Объявляет топик уведомлений: 3 партиции позволяют позже масштабировать
+ * консьюмер до нескольких инстансов, неделя retention даёт возможность
+ * отстающему потребителю догнать пропущенные события.
+ */
 @Configuration
 public class KafkaConfigProducer {
 

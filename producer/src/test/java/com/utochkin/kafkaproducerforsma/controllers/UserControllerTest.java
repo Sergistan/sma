@@ -4,6 +4,7 @@ import com.utochkin.kafkaproducerforsma.config.AppConfig;
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
+import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +40,10 @@ class UserControllerTest {
     private MockMvc mvc;
     @MockBean
     private UserService userService;
+    // Слайс @WebMvcTest не создаёт настоящий JwtTokenProvider (нет его зависимостей),
+    // поэтому мокаем — фильтр получит его и не будет ломать контекст.
+    @MockBean
+    private JwtTokenProvider jwtTokenProvider;
     @MockBean
     private MinioClient minioClient;
     @Autowired
@@ -55,6 +60,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Отправка заявки в друзья.
     void createFriendRequest() throws Exception {
         Long userTo = 2L;
         Long userIdFrom = 1L;
@@ -70,6 +76,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Заявка самому себе -> 400.
     void createFriendRequestBadInputDataExceptionRequestToYourself() throws Exception {
         doThrow(new BadInputDataException("You can't send a request to yourself")).when(userService).createFriendRequest(any());
 
@@ -83,6 +90,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Повторная заявка другу -> 400.
     void createFriendRequestBadInputDataExceptionAlreadyHaveFriend() throws Exception {
         doThrow(new BadInputDataException("User with id = 1 already have friend with id = 2")).when(userService).createFriendRequest(any());
 
@@ -95,6 +103,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Принятие заявки в друзья.
     void acceptFriendRequest() throws Exception {
         Long userIdSendedRequest = 1L;
         Long userIdAccepted = 2L;
@@ -110,6 +119,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Принятие несуществующей заявки -> 400.
     void acceptFriendRequestBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("User with id = 2 already friend with id = 1")).when(userService).acceptFriendRequest(any());
 
@@ -122,6 +132,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Отклонение заявки в друзья.
     void refuseFriendRequest() throws Exception {
         Long userIdSendedRequest = 1L;
         Long userRefusedRequest = 2L;
@@ -137,6 +148,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Отклонение несуществующей заявки -> 400.
     void refuseFriendRequestBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("User with id = 2 already accept friend request user with id = 1")).when(userService).refuseFriendRequest(any());
 
@@ -149,6 +161,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Отписка подписчика.
     void refuseFollower() throws Exception {
         Long userId = 2L;
         Long userRefused = 1L;
@@ -164,6 +177,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Отписка несуществующего подписчика -> 400.
     void refuseFollowerBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("User with id = 1 not have follower on id = 2")).when(userService).refuseFollower(any());
 
@@ -176,6 +190,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Удаление из друзей.
     void deleteFriend() throws Exception {
         Long userIdDeleted = 2L;
         Long userId = 1L;
@@ -191,6 +206,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Удаление несуществующего друга -> 400.
     void deleteFriendBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("User with id = 1 not have friend with id = 2")).when(userService).deleteFriend(any());
 
@@ -203,6 +219,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    // Все пользователи (только ADMIN).
     void getAllUsers() throws Exception {
         UserDto userDto1 = UserDto.builder()
                 .id(1L)
@@ -233,6 +250,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Все пользователи не-админом -> 403.
     void getAllUsersNotAdmin() throws Exception {
         UserDto userDto1 = UserDto.builder()
                 .id(1L)
@@ -257,6 +275,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Id пользователя по имени.
     void getIdUser() throws Exception {
         String username = "Sergey";
         Long userId = 1L;
@@ -272,6 +291,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Неизвестное имя пользователя -> 404.
     void getIdUserWhenUserNotFound() throws Exception {
         doThrow(new UserNotFoundException()).when(userService).getIdUser(any());
 
@@ -284,6 +304,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Список друзей текущего пользователя.
     void getAllUsersFriends() throws Exception {
         UserDto userDto1 = UserDto.builder()
                 .id(1L)
@@ -314,6 +335,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Нет друзей -> пустой список.
     void getAllUsersFriendsWhenNotFriend() throws Exception {
         when(userService.getAllUsersFriends()).thenReturn(Collections.emptyList());
 
@@ -325,6 +347,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Список подписчиков текущего пользователя.
     void getAllUsersFollowers() throws Exception {
         UserDto userDto1 = UserDto.builder()
                 .id(1L)
@@ -355,6 +378,7 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Нет подписчиков -> пустой список.
     void getAllUsersFollowersWhenNotFollowers() throws Exception {
         when(userService.getAllUsersFollowers()).thenReturn(Collections.emptyList());
 

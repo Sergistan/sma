@@ -9,6 +9,10 @@ import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
 
+/**
+ * DTO редактирования сообщения. senderName и isUpdated назначает сервер
+ * (отправитель берётся из JWT), клиент шлёт только id и новый текст.
+ */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor

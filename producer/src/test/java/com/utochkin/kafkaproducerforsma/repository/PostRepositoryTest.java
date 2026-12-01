@@ -6,7 +6,6 @@ import com.utochkin.kafkaproducerforsma.models.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.runner.RunWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -16,14 +15,18 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.junit4.SpringRunner;
+import org.springframework.test.context.ActiveProfiles;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
-@RunWith(SpringRunner.class)
+// Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
+// схему Liquibase — тесты не зависят от содержимого локальной БД.
+// Идентификаторы не задаются вручную: IDENTITY присваивает их сразу при
+// persist, поэтому связанные сущности видны друг другу без ухищрений с merge.
+@ActiveProfiles("it")
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class PostRepositoryTest {
@@ -42,38 +45,35 @@ class PostRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        // Имена и почта уникальны: в БД уже есть сиды Liquibase (Sergey, Ilya...).
         user1 = User.builder()
-                .id(1L)
-                .name("Sergey")
+                .name("SergeyRepo")
                 .password(passwordEncoder.encode("111"))
-                .email("sergistan.utochkin@yandex.ru")
+                .email("sergey.repo@test.local")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
                 .posts(new ArrayList<>())
                 .build();
 
         user2 = User.builder()
-                .id(2L)
-                .name("Ilya")
+                .name("IlyaRepo")
                 .password(passwordEncoder.encode("222"))
-                .email("dzaga73i98@gmail.com")
+                .email("ilya.repo@test.local")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
                 .posts(new ArrayList<>())
                 .build();
 
         user3 = User.builder()
-                .id(3L)
-                .name("Alina")
+                .name("AlinaRepo")
                 .password(passwordEncoder.encode("333"))
-                .email("umamimi@ya.com")
+                .email("alina.repo@test.local")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
                 .posts(new ArrayList<>())
                 .build();
 
         post1 = Post.builder()
-                .id(1L)
                 .createdAt(LocalDateTime.now())
                 .description("Description 1")
                 .message("Message 1")
@@ -83,7 +83,6 @@ class PostRepositoryTest {
                 .build();
 
         post2 = Post.builder()
-                .id(2L)
                 .createdAt(LocalDateTime.now().plusSeconds(30))
                 .description("Description 1")
                 .message("Message 2")
@@ -97,13 +96,15 @@ class PostRepositoryTest {
         user2.addFollower(user1);
         user3.addFollower(user1);
 
+        // Сначала пользователи (с ними FK постов и подписок), затем посты.
         userRepository.save(user1);
-        savePost1 = postRepository.save(post1);
         userRepository.save(user2);
-        savePost2 = postRepository.save(post2);
         userRepository.save(user3);
+        savePost1 = postRepository.save(post1);
+        savePost2 = postRepository.save(post2);
     }
 
+    // Лента по возрастанию времени создания.
     @Test
     void getLastPostsFollowersASC() {
         Pageable paging = PageRequest.of(0, 2, Sort.by("created_at"));
@@ -117,6 +118,7 @@ class PostRepositoryTest {
     }
 
 
+    // Лента по убыванию времени создания.
     @Test
     void getLastPostsFollowersDESC() {
         Pageable paging = PageRequest.of(0, 2, Sort.by("created_at").descending());
@@ -129,6 +131,7 @@ class PostRepositoryTest {
         Assertions.assertEquals(content.get(1), savePost1);
     }
 
+    // Вторая страница пуста, но totalElements сохраняется.
     @Test
     void getLastPostsFollowersPageWhereThereAreNoPosts() {
         Pageable paging = PageRequest.of(1, 2, Sort.by("created_at"));
@@ -140,6 +143,7 @@ class PostRepositoryTest {
         Assertions.assertThrows(IndexOutOfBoundsException.class, () -> content.get(0));
     }
 
+    // Пагинация: страница размером 1 содержит только первый пост.
     @Test
     void getLastPostsFollowersPageWhenPageSizeEquals1() {
         Pageable paging = PageRequest.of(0, 1, Sort.by("created_at"));

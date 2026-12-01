@@ -8,6 +8,10 @@ import lombok.NoArgsConstructor;
 
 import java.io.Serializable;
 
+/**
+ * DTO удаления сообщения: id сообщения и id чата. Флаг isDeleted
+ * выставляет сервер в подтверждение успешного удаления.
+ */
 @AllArgsConstructor
 @NoArgsConstructor
 @Data

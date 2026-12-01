@@ -7,6 +7,10 @@ import org.springframework.format.annotation.DateTimeFormat;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/**
+ * Пост пользователя: описание, текст, картинка (имя в хранилище + presigned-ссылка).
+ * imageLink — временная ссылка, поэтому хранить её бессрочно нельзя.
+ */
 @NoArgsConstructor
 @AllArgsConstructor
 @Setter

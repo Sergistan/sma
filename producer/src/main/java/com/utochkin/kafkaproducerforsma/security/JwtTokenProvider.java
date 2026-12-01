@@ -40,6 +40,9 @@ public class JwtTokenProvider {
         this.key = Keys.hmacShaKeyFor(jwtProperties.getSecret().getBytes());
     }
 
+    // Короткоживущий токен для REST-запросов; несёт роль пользователя для авторизации.
+    // Claim "typ" отделяет access-токены от refresh-токенов, чтобы утёкший
+    // refresh-токен нельзя было подставить в заголовок Authorization как access.
     public String createAccessToken(final Long userId, final String username, final Role role) {
         Claims claims = Jwts.claims().setSubject(username);
         claims.put("id", userId);
@@ -53,6 +56,8 @@ public class JwtTokenProvider {
                 .compact();
     }
 
+    // Долгоживущий токен (30 дней): используется только для получения новой пары
+    // токенов через эндпоинт /refresh.
     public String createRefreshToken(final Long userId, final String username) {
         Claims claims = Jwts.claims().setSubject(username);
         claims.put("id", userId);
@@ -64,6 +69,7 @@ public class JwtTokenProvider {
                 .compact();
     }
 
+    // Принимает только refresh-токены: access-токен здесь получит отказ (403).
     public JwtResponse refreshUserTokens(final String refreshToken) {
         JwtResponse jwtResponse = new JwtResponse();
         if (!validateToken(refreshToken, "refresh")) {
@@ -86,6 +92,7 @@ public class JwtTokenProvider {
         return validateToken(token, "access");
     }
 
+    // За один проход проверяет подпись, срок действия и ожидаемый тип токена.
     public boolean validateToken(final String token, final String expectedType) {
         Jws<Claims> claims = Jwts
                 .parserBuilder()

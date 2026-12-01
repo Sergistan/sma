@@ -13,6 +13,11 @@ import org.hibernate.validator.constraints.Length;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/**
+ * Общий контракт события «пост создан/обновлён» между producer и consumer.
+ * Живёт в модуле common, чтобы обе стороны использовали один и тот же класс
+ * и десериализация в Kafka не зависела от совпадения пакетов.
+ */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor

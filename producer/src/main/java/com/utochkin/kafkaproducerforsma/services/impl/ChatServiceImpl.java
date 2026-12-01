@@ -2,9 +2,9 @@ package com.utochkin.kafkaproducerforsma.services.impl;
 
 import com.utochkin.kafkaproducerforsma.dto.ChatDto;
 import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ChatNotFoundException;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.ChatMapper;
 import com.utochkin.kafkaproducerforsma.mappers.MessageMapper;
@@ -25,6 +25,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Сервис чатов: создание, вступление/выход, история сообщений.
+ * Чат — всегда между друзьями и максимум на двоих.
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -37,6 +41,7 @@ public class ChatServiceImpl implements ChatService {
     private final UserService userService;
     private final UserRepository userRepository;
 
+    // Возвращает чат по id; читать можно только его участникам.
     @Transactional(readOnly = true)
     @Override
     public ChatDto getChatById(Long chatId) {
@@ -54,6 +59,8 @@ public class ChatServiceImpl implements ChatService {
         return chatDto;
     }
 
+    // Вариант для внутреннего использования (WebSocket-путь):
+    // без проверки доступа — её выполняет MessageServiceImpl по отправителю.
     @Override
     public ChatDto getChatByIdFromMessageDto(Long chatId) {
         Chat chatById = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
@@ -65,6 +72,7 @@ public class ChatServiceImpl implements ChatService {
         return chatDto;
     }
 
+    // Создание чата: один из участников — текущий пользователь, оба — друзья.
     @Override
     public ChatDto createChat(ChatDto chatDto) {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -94,6 +102,7 @@ public class ChatServiceImpl implements ChatService {
         return chatMapper.toDto(chat);
     }
 
+    // Удаление чата: доступно только участникам.
     @Override
     public void deleteChatById(Long chatId) {
         checkAccessByChatId(chatId);
@@ -101,6 +110,7 @@ public class ChatServiceImpl implements ChatService {
         chatRepository.deleteById(chatId);
     }
 
+    // Вступление в чат: только друг единственного участника, максимум 2 человека.
     @Override
     public Long joinChat(Long chatId) {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -124,6 +134,7 @@ public class ChatServiceImpl implements ChatService {
         return user.getId();
     }
 
+    // Выход из чата; когда уходит последний — чат удаляется целиком.
     @Override
     public Long leaveChat(Long chatId) {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -144,6 +155,7 @@ public class ChatServiceImpl implements ChatService {
         return user.getId();
     }
 
+    // Последнее сообщение чата; читать можно только участникам.
     @Transactional(readOnly = true)
     @Override
     public String getLastMessage(Long chatId) {
@@ -151,12 +163,14 @@ public class ChatServiceImpl implements ChatService {
         return messageRepository.getLastMessageFromChat(chatId);
     }
 
+    // То же без проверки доступа (внутренний вызов из WebSocket-пути).
     @Transactional(readOnly = true)
     @Override
     public String getLastMessageFromMessageDto(Long chatId) {
         return messageRepository.getLastMessageFromChat(chatId);
     }
 
+    // История сообщений чата; читать можно только участникам.
     @Transactional(readOnly = true)
     @Override
     public List<MessageDto> getAllMessagesInChat(Long chatId) {
@@ -164,6 +178,7 @@ public class ChatServiceImpl implements ChatService {
         return messageMapper.toListDto(messageRepository.getAllMessagesInChat(chatId));
     }
 
+    // Все чаты: только для администратора.
     @Transactional(readOnly = true)
     @Override
     public List<ChatDto> getAllChats() {
@@ -171,6 +186,7 @@ public class ChatServiceImpl implements ChatService {
         return chatMapper.toListDto(chatRepository.findAll());
     }
 
+    // Проверяет, что текущий пользователь — участник чата.
     public void checkAccessByChatId(Long chatId) throws ForbiddenException, ChatNotFoundException {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         Chat chat = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
@@ -180,6 +196,7 @@ public class ChatServiceImpl implements ChatService {
         }
     }
 
+    // Проверяет, что текущий пользователь — администратор.
     public void checkAccessByAdmin() throws ForbiddenException {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         List<String> allNameAdmins = userRepository.getAllNameAdmins();

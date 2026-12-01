@@ -14,6 +14,9 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
 
+/**
+ * Сервис аутентификации: логин с проверкой пароля и обновление JWT-пар.
+ */
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
@@ -22,6 +25,9 @@ public class AuthServiceImpl implements AuthService {
     private final UserService userService;
     private final JwtTokenProvider jwtTokenProvider;
 
+    // Логин: AuthenticationManager сверяет пароль с BCrypt-хешем в БД.
+    // Ловим именно Spring-овский BadCredentialsException (неверное имя/пароль)
+    // и переводим его в InvalidCredentialsException -> HTTP 400 с понятным текстом.
     @Override
     public JwtResponse login(JwtRequest loginRequest) {
         JwtResponse jwtResponse = new JwtResponse();
@@ -38,6 +44,7 @@ public class AuthServiceImpl implements AuthService {
         return jwtResponse;
     }
 
+    // Обмен refresh-токена на новую пару; валидацию типа токена делает JwtTokenProvider.
     @Override
     public JwtResponse refresh(String refreshToken) {
         return jwtTokenProvider.refreshUserTokens(refreshToken);

@@ -6,6 +6,7 @@ import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
+import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.PostService;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +49,10 @@ class PostControllerTest {
     private MockMvc mvc;
     @MockBean
     private PostService postService;
+    // Слайс @WebMvcTest не создаёт настоящий JwtTokenProvider (нет его зависимостей),
+    // поэтому мокаем — фильтр получит его и не будет ломать контекст.
+    @MockBean
+    private JwtTokenProvider jwtTokenProvider;
     @MockBean
     private MinioClient minioClient;
     @Autowired
@@ -64,6 +69,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Создание поста с картинкой (multipart).
     void cretePost() throws Exception {
         PostDto postDto = PostDto.builder()
                 .description("New description")
@@ -102,6 +108,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Сбой загрузки картинки -> 400.
     void cretePostBadInputDataException() throws Exception {
         PostDto postDto = PostDto.builder()
                 .description("New description")
@@ -124,6 +131,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Получение поста по id.
     void getPost() throws Exception {
         PostDto savedPostDto = PostDto.builder()
                 .id(1L)
@@ -152,6 +160,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Несуществующий пост -> 404.
     void getPostNotFound() throws Exception {
         doThrow(new PostNotFoundException()).when(postService).getPost(1L);
 
@@ -164,6 +173,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Обновление поста автором.
     void updatePost() throws Exception {
         PostDto postDto = PostDto.builder()
                 .id(1L)
@@ -216,6 +226,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Обновление с некорректными данными -> 400.
     void updatePostBadInputDataException() throws Exception {
         PostDto postDto = PostDto.builder()
                 .id(1L)
@@ -252,6 +263,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Обновление чужого поста -> 403.
     void updatePostForbiddenException() throws Exception {
         PostDto postDto = PostDto.builder()
                 .id(1L)
@@ -288,6 +300,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Удаление поста автором.
     void deletePost() throws Exception {
         PostDto deletedPostDto = PostDto.builder()
                 .id(1L)
@@ -310,6 +323,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Удаление чужого поста -> 403.
     void deletePostAccessDenied() throws Exception {
         PostDto deletedPostDto = PostDto.builder()
                 .id(1L)
@@ -332,6 +346,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Лента активности с пагинацией.
     void getFeedUser() throws Exception {
         PostDto postDto1 = PostDto.builder()
                 .id(1L)
@@ -379,6 +394,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Лента без подписок -> пустой список.
     void getFeedUserNotFound() throws Exception {
         doThrow(new UserNotFoundException()).when(postService).getFeedUser(any());
 
@@ -393,6 +409,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
+    // Все посты (только ADMIN).
     void getAllPosts() throws Exception {
         PostDto postDto1 = PostDto.builder()
                 .id(1L)
@@ -437,6 +454,7 @@ class PostControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Все посты не-админом -> 403.
     void getAllPostsNotAdmin() throws Exception {
         PostDto postDto1 = PostDto.builder()
                 .id(1L)

@@ -9,6 +9,10 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Чат между двумя пользователями (связь ManyToMany через users_chats)
+ * с историей сообщений; lastMessage — текст последнего сообщения.
+ */
 @Entity
 @Getter
 @Setter

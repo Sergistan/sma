@@ -40,6 +40,7 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
     @Mock
     private Authentication authentication;
 
+    // Первое чтение кладёт пост в кэш, второе берёт из кэша (тот же объект).
     @Test
     @Sql("/create_post_for_test.sql")
     @Order(1)
@@ -62,6 +63,7 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
         assertEquals(result1, result2);
     }
 
+    // @CachePut: обновление поста заменяет запись в кэше.
     @Test
     @Order(2)
     void updatePost() throws IOException {
@@ -107,6 +109,7 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
         assertNotEquals(resultFromCache, updateResultFromCache);
     }
 
+    // @CacheEvict: удаление поста выкидывает запись из кэша.
     @Test
     @Order(3)
     void deletePost() {

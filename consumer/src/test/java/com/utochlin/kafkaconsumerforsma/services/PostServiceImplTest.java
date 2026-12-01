@@ -22,6 +22,11 @@ import java.util.*;
 
 import static org.mockito.Mockito.*;
 
+/**
+ * Правила рассылки уведомлений: нет подписчиков — писем нет; null-поля
+ * (createdAt, imageLink) не роняют отправку; сбой одного адресата
+ * не останавливает доставку остальным.
+ */
 @ExtendWith(MockitoExtension.class)
 class PostServiceImplTest {
 
@@ -64,6 +69,7 @@ class PostServiceImplTest {
                 .build();
     }
 
+    // Есть подписчик — письмо уходит ровно один раз.
     @Test
     void notifySubscribersAboutPost() {
         user2.setFollowers(Set.of(user1));
@@ -75,6 +81,7 @@ class PostServiceImplTest {
         verify(javaMailSender, times(1)).send(any(SimpleMailMessage.class));
     }
 
+    // Нет подписчиков — писем не будет.
     @Test
     void notifySubscribersAboutPostWhenNoFollowers() {
         Mockito.when(userRepository.findById(user2.getId())).thenReturn(Optional.of(user2));
@@ -84,6 +91,7 @@ class PostServiceImplTest {
         verify(javaMailSender, never()).send(any(SimpleMailMessage.class));
     }
 
+    // null в createdAt/imageLink не роняет формирование письма.
     @Test
     void notifySubscribersAboutPostWithNullCreatedAtDoesNotFail() {
         user2.setFollowers(Set.of(user1));
@@ -100,6 +108,7 @@ class PostServiceImplTest {
         verify(javaMailSender, times(1)).send(any(SimpleMailMessage.class));
     }
 
+    // Сбой доставки одному адресату не останавливает остальных: оба письма обрабатываются.
     @Test
     void failedEmailDoesNotStopOtherRecipients() {
         User user3 = User.builder()

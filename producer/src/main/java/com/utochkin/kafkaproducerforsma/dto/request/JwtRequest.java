@@ -7,6 +7,9 @@ import lombok.Data;
 
 import java.io.Serializable;
 
+/**
+ * Тело запроса логина: имя и пароль пользователя.
+ */
 @Data
 @Builder
 @Schema(description = "Jwt запрос")

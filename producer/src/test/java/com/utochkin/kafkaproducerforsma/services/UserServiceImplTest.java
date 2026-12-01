@@ -48,6 +48,7 @@ class UserServiceImplTest {
     private PasswordEncoder passwordEncoder;
 
     @Test
+    // Поиск пользователя по имени.
     void findByName() {
         User user1 = User.builder()
                 .id(1L)
@@ -64,12 +65,14 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Неизвестное имя -> UserNotFound.
     void notFindByName() {
         doThrow(UserNotFoundException.class).when(userRepository).findByName(Mockito.anyString());
         Assertions.assertThrows(UserNotFoundException.class, () -> userService.findByName(Mockito.anyString()));
     }
 
     @Test
+    // Поиск пользователя по id.
     void getById() {
         User user1 = User.builder()
                 .id(1L)
@@ -86,12 +89,14 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Неизвестный id -> UserNotFound.
     void notFindById() {
         doThrow(UserNotFoundException.class).when(userRepository).findById(Mockito.anyLong());
         Assertions.assertThrows(UserNotFoundException.class, () -> userService.getById(Mockito.anyLong()));
     }
 
     @Test
+    // Регистрация: пароль хешируется BCrypt.
     void createUser() {
         UserDto userDto = UserDto.builder()
                 .id(1L)
@@ -115,6 +120,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Отправка заявки в друзья: автор становится подписчиком.
     void createFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -158,6 +164,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Заявка самому себе -> BadInputData.
     void createFriendRequestYourself() {
         User user1 = User.builder()
                 .id(1L)
@@ -179,6 +186,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Заявка существующему другу -> BadInputData.
     void createFriendRequestWhenAlreadyFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -217,6 +225,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Принятие заявки: оба становятся друзьями.
     void acceptFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -261,6 +270,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Принятие своей заявки -> BadInputData.
     void acceptFriendRequestYourself() {
         User user2 = User.builder()
                 .id(2L)
@@ -282,6 +292,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Уже друзья -> BadInputData.
     void acceptFriendRequestAlreadyFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -319,6 +330,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Отклонение заявки: заявитель остаётся подписчиком.
     void refuseFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -364,6 +376,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Отклонение своей заявки -> BadInputData.
     void refuseFriendRequestYourself() {
         User user2 = User.builder()
                 .id(2L)
@@ -385,6 +398,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Уже друзья -> BadInputData.
     void refuseFriendRequestAlreadyFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -422,6 +436,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Отписка подписчика.
     void refuseFollower() {
         User user1 = User.builder()
                 .id(1L)
@@ -467,6 +482,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Отписка самого себя -> BadInputData.
     void refuseFollowerYourself() {
         User user1 = User.builder()
                 .id(1L)
@@ -488,6 +504,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Нет такого подписчика -> BadInputData.
     void refuseFollowerDonNotHaveFollower() {
         User user1 = User.builder()
                 .id(1L)
@@ -525,6 +542,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Удаление друга удаляет их общий чат.
     void deleteFriendWithChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -585,6 +603,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Удаление друга без общего чата.
     void deleteFriendWithoutChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -636,6 +655,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Не является другом -> BadInputData.
     void deleteFriendDonNotHaveFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -670,6 +690,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Удаление себя из друзей -> BadInputData.
     void deleteFriendYourself() {
         User user1 = User.builder()
                 .id(1L)
@@ -691,6 +712,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Все пользователи (только ADMIN).
     void getAllUsers() {
         User user1 = User.builder()
                 .id(1L)
@@ -724,6 +746,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Не-админ -> Forbidden.
     void getAllUsersAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -749,6 +772,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Пользователей нет -> пустой список.
     void getAllUsersWhenNoUsers() {
         User user2 = User.builder()
                 .id(2L)
@@ -768,6 +792,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Id пользователя по имени.
     void getIdUser() {
         User user1 = User.builder()
                 .id(1L)
@@ -782,12 +807,14 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Неизвестное имя -> UserNotFound.
     void notGetIdUser() {
         doThrow(UserNotFoundException.class).when(userRepository).findByName(Mockito.anyString());
         Assertions.assertThrows(UserNotFoundException.class, () -> userService.getIdUser(Mockito.anyString()));
     }
 
     @Test
+    // Список друзей.
     void getAllUsersFriends() {
         User user1 = User.builder()
                 .id(1L)
@@ -851,6 +878,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Нет друзей -> пустой список.
     void notGetAllUsersFriends() {
         User user1 = User.builder()
                 .id(1L)
@@ -873,6 +901,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Список подписчиков.
     void getAllUsersFollowers() {
         User user1 = User.builder()
                 .id(1L)
@@ -936,6 +965,7 @@ class UserServiceImplTest {
     }
 
     @Test
+    // Нет подписчиков -> пустой список.
     void notGetAllUsersFollowers() {
         User user1 = User.builder()
                 .id(1L)

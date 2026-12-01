@@ -54,6 +54,8 @@ public class MessageServiceImpl implements MessageService {
         return messageMapper.toMessageDto(message);
     }
 
+    // Удалять сообщение может только его автор: запись сначала загружается из БД,
+    // и владелец проверяется до каких-либо изменений.
     @Override
     public MessageDeleteIdRequest deleteById(MessageDeleteIdRequest messageDeleteIdRequest, String senderName) {
         User user = userService.findByName(senderName);

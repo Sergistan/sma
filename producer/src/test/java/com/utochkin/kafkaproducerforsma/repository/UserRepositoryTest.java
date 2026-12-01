@@ -4,19 +4,20 @@ import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.runner.RunWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.test.context.junit4.SpringRunner;
+import org.springframework.test.context.ActiveProfiles;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
-@RunWith(SpringRunner.class)
+// Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
+// схему Liquibase — тесты не зависят от содержимого локальной БД.
+@ActiveProfiles("it")
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class UserRepositoryTest {
@@ -25,6 +26,7 @@ class UserRepositoryTest {
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @Test
+    // Поиск пользователя по имени.
     void findByName() {
         User user = User.builder()
                 .id(1L)
@@ -41,12 +43,14 @@ class UserRepositoryTest {
     }
 
     @Test
+    // Неизвестное имя -> пустой Optional.
     void findByNameUserNotFound() {
         Assertions.assertEquals(Optional.empty(), userRepository.findByName("Kate"));
     }
 
 
     @Test
+    // Имена всех администраторов.
     void getAllNameAdmins() {
         User userAdmin1 = User.builder()
                 .id(4L)
@@ -74,6 +78,7 @@ class UserRepositoryTest {
     }
 
     @Test
+    // Админов нет -> пустой список.
     void getAllNameAdminsNotExistAdmins() {
         Optional<User> user = userRepository.findByName("Tom");
         if(user.isPresent()){

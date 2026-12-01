@@ -64,6 +64,7 @@ class AuthServiceImplTest {
     }
 
 
+    // Успешный логин возвращает ожидаемую пару токенов.
     @Test
     void login() {
         doReturn(user1).when(userService).findByName(user1.getName());
@@ -73,6 +74,7 @@ class AuthServiceImplTest {
         verify(authenticationManager, Mockito.times(1)).authenticate(usernamePasswordAuthenticationToken);
     }
 
+    // Неверное имя: менеджер бросает Spring-овский BadCredentials -> InvalidCredentials.
     @Test
     void incorrectNameLogin() {
         JwtRequest incorrectJwtRequestName = JwtRequest.builder()
@@ -84,6 +86,7 @@ class AuthServiceImplTest {
         Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectJwtRequestName));
     }
 
+    // Неверный пароль: та же цепочка Spring-исключение -> InvalidCredentials.
     @Test
     void incorrectNamePassword() {
         JwtRequest incorrectJwtRequestPassword = JwtRequest.builder()
@@ -95,6 +98,7 @@ class AuthServiceImplTest {
         Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectJwtRequestPassword));
     }
 
+    // Обмен refresh-токена на новую пару.
     @Test
     void refresh() {
         JwtResponse refreshJwtResponse = new JwtResponse(user1.getId(), user1.getName(), "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
@@ -102,6 +106,7 @@ class AuthServiceImplTest {
         Assertions.assertEquals(refreshJwtResponse, authService.refresh("REFRESH_TOKEN_USER1"));
     }
 
+    // Невалидный refresh-токен -> AccessDeniedException (403).
     @Test
     void refreshAccessDenied() {
         doThrow(ForbiddenException.class).when(jwtTokenProvider).refreshUserTokens(anyString());

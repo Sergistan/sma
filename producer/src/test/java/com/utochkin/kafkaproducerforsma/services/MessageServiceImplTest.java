@@ -28,6 +28,10 @@ import java.util.*;
 
 import static org.mockito.Mockito.*;
 
+/**
+ * Покрывает правила чата: проверка участия в чате (иначе BadInputDataException)
+ * и владение сообщением — удалять/редактировать может только автор.
+ */
 @ExtendWith(MockitoExtension.class)
 class MessageServiceImplTest {
 
@@ -46,6 +50,7 @@ class MessageServiceImplTest {
     @Mock
     private ChatRepository chatRepository;
 
+    // Успешное добавление сообщения участником чата.
     @Test
     void addMessage() {
         User user1 = User.builder()
@@ -114,6 +119,7 @@ class MessageServiceImplTest {
         verify(chatRepository, times(1)).save(chat);
     }
 
+    // Не-участник чата не может писать в него (BadInputDataException).
     @Test
     void addMessageBadInputDataException() {
         User user1 = User.builder()
@@ -159,6 +165,7 @@ class MessageServiceImplTest {
         verify(chatRepository, never()).save(any(Chat.class));
     }
 
+    // Автор удаляет своё сообщение.
     @Test
     void deleteById() {
         User user1 = User.builder()
@@ -212,6 +219,7 @@ class MessageServiceImplTest {
         verify(chatRepository, times(1)).save(chat);
     }
 
+    // Чужое сообщение удалить нельзя, даже будучи участником чата.
     @Test
     void deleteByIdAnotherUsersMessage() {
         User user1 = User.builder()
@@ -262,6 +270,7 @@ class MessageServiceImplTest {
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
+    // Удаление несуществующего сообщения -> 404.
     @Test
     void deleteByIdMessageNotFound() {
         User user1 = User.builder()
@@ -304,6 +313,7 @@ class MessageServiceImplTest {
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
+    // Автор редактирует своё сообщение.
     @Test
     void update() {
         User user1 = User.builder()
@@ -378,6 +388,7 @@ class MessageServiceImplTest {
         verify(messageRepository, times(1)).save(updateMessage);
     }
 
+    // Чужое сообщение редактировать нельзя, даже будучи участником чата.
     @Test
     void updateAnotherUsersMessage() {
         User user1 = User.builder()
@@ -425,6 +436,7 @@ class MessageServiceImplTest {
         verify(messageRepository, never()).save(any(Message.class));
     }
 
+    // Не-участник чата не может редактировать сообщение (проверка доступа).
     @Test
     void updateBadInputDataException() {
         User user1 = User.builder()

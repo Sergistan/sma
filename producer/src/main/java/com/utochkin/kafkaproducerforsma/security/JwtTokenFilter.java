@@ -13,6 +13,12 @@ import org.springframework.web.filter.GenericFilterBean;
 
 import java.io.IOException;
 
+/**
+ * Фильтр REST-запросов: достаёт Bearer-токен из заголовка Authorization и,
+ * если это валидный access-токен, кладёт Authentication в SecurityContext.
+ * Ошибки JWT не роняют запрос — он просто остаётся анонимным (дальше решает
+ * цепочка авторизации: 401 для защищённых эндпоинтов).
+ */
 @Slf4j
 @AllArgsConstructor
 public class JwtTokenFilter extends GenericFilterBean {

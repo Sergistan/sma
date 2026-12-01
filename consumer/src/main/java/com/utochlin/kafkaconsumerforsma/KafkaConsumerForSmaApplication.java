@@ -4,6 +4,10 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.kafka.annotation.EnableKafka;
 
+/**
+ * Точка входа приложения-потребителя: слушает топик событий о постах
+ * и рассылает email-уведомления подписчикам автора.
+ */
 @EnableKafka
 @SpringBootApplication
 public class KafkaConsumerForSmaApplication {

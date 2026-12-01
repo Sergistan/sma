@@ -10,6 +10,7 @@ import com.utochkin.kafkaproducerforsma.exceptions.controllerAdvice.ExceptionCon
 import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.impl.AuthServiceImpl;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import io.minio.MinioClient;
@@ -46,6 +47,10 @@ class AuthControllerTest {
     private AuthController authController;
     @MockBean
     private AuthServiceImpl authService;
+    // Слайс @WebMvcTest не создаёт настоящий JwtTokenProvider (нет его зависимостей),
+    // поэтому мокаем — фильтр получит его и не будет ломать контекст.
+    @MockBean
+    private JwtTokenProvider jwtTokenProvider;
     @MockBean
     private UserService userService;
     @MockBean
@@ -65,6 +70,7 @@ class AuthControllerTest {
     }
 
     @Test
+    // Успешный логин возвращает пару токенов.
     void login() throws Exception {
         JwtRequest jwtRequest = JwtRequest.builder().name("Sergey").password("111").build();
 
@@ -85,6 +91,7 @@ class AuthControllerTest {
     }
 
     @Test
+    // Неверные учётные данные -> 400 с текстом ошибки.
     void loginBadCredentials() throws Exception {
         JwtRequest jwtRequest = JwtRequest.builder().name("S").password("1").build();
 
@@ -100,6 +107,7 @@ class AuthControllerTest {
     }
 
     @Test
+    // Успешная регистрация возвращает DTO пользователя.
     void register() throws Exception {
         UserDto userDto = UserDto.builder()
                 .id(1L)
@@ -137,6 +145,7 @@ class AuthControllerTest {
     }
 
     @Test
+    // Регистрация с некорректными данными -> 400.
     void registerBadCredentials() throws Exception {
         UserDto userDto = UserDto.builder()
                 .id(1L)
@@ -157,6 +166,7 @@ class AuthControllerTest {
     }
 
     @Test
+    // Валидный refresh-токен -> новая пара токенов.
     void refresh() throws Exception {
         JwtResponse refreshJwtResponse = new JwtResponse(1L, "Sergey", "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
 
@@ -175,6 +185,7 @@ class AuthControllerTest {
     }
 
     @Test
+    // Невалидный refresh-токен -> 403.
     void refreshAccessDenied() throws Exception {
         doThrow(new ForbiddenException("Access denied")).when(authService).refresh(anyString());
 
@@ -188,6 +199,7 @@ class AuthControllerTest {
     }
 
     @Test
+    // Битый refresh-токен -> 400.
     void refreshBadCredentials() throws Exception {
         doThrow(new InvalidCredentialsException()).when(authService).refresh(anyString());
 

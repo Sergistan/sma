@@ -29,3 +29,6 @@ databaseChangeLog:
   - include:
       file: /tables/alter_chats.sql
       relativeToChangeLogFile: true
+  - include:
+      file: /tables/alter_schema.sql
+      relativeToChangeLogFile: true

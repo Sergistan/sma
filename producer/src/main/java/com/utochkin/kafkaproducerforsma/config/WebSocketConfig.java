@@ -16,6 +16,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final AuthChannelInterceptor authChannelInterceptor;
 
+    // Интерцептор проверяет JWT в STOMP-фрейме CONNECT: сообщения WebSocket
+    // не проходят через сервлетную цепочку безопасности (см. AppConfig).
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
         registration.interceptors(authChannelInterceptor);

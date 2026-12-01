@@ -29,6 +29,11 @@ public class PostServiceImpl implements PostService {
     private final UserRepository userRepository;
     private final JavaMailSender javaMailSender;
 
+    /**
+     * Рассылает уведомление о новом посте подписчикам автора.
+     * Каждый адресат изолирован: сбой доставки на один email логируется
+     * и пропускается, остальные подписчики всё равно получают письмо.
+     */
     @Transactional(readOnly = true)
     @Override
     public void notifySubscribersAboutPost(Long authorId, PostDto postDto) {
@@ -62,6 +67,8 @@ public class PostServiceImpl implements PostService {
                 SimpleMailMessage mailMessage = new SimpleMailMessage();
                 mailMessage.setFrom(from);
                 mailMessage.setTo(email);
+                // Тема письма строится из пользовательских данных: sanitize
+                // вырезает CR/LF, чтобы исключить header-injection.
                 mailMessage.setSubject("Заголовок: " + sanitize(postDto.getDescription()));
                 mailMessage.setText("Новое сообщение по подписке. " +
                         System.lineSeparator() + "Сообщение: " + postDto.getMessage() +

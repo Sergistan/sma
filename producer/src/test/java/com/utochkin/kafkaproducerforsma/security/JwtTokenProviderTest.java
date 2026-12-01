@@ -18,6 +18,11 @@ import java.util.Base64;
 
 import static org.mockito.Mockito.when;
 
+/**
+ * Проверяет разделение access- и refresh-токенов по claim'у "typ":
+ * refresh не должен проходить как access, access не должен годиться
+ * для обновления пары токенов.
+ */
 @ExtendWith(MockitoExtension.class)
 class JwtTokenProviderTest {
 
@@ -38,30 +43,35 @@ class JwtTokenProviderTest {
         tokenProvider.init();
     }
 
+    // Свежий access-токен должен проходить проверку validateAccessToken.
     @Test
     void accessTokenIsValidAsAccess() {
         String token = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
         Assertions.assertTrue(tokenProvider.validateAccessToken(token));
     }
 
+    // Refresh-токен не должен проходить как access (claim typ = refresh).
     @Test
     void refreshTokenIsRejectedAsAccess() {
         String token = tokenProvider.createRefreshToken(1L, "Sergey");
         Assertions.assertFalse(tokenProvider.validateAccessToken(token));
     }
 
+    // Refresh-токен валиден именно как refresh.
     @Test
     void refreshTokenIsAcceptedForRefresh() {
         String token = tokenProvider.createRefreshToken(1L, "Sergey");
         Assertions.assertTrue(tokenProvider.validateToken(token, "refresh"));
     }
 
+    // Попытка обменять access-токен в /refresh должна дать 403.
     @Test
     void refreshUserTokensWithAccessTokenThrowsAccessDenied() {
         String accessToken = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
         Assertions.assertThrows(ForbiddenException.class, () -> tokenProvider.refreshUserTokens(accessToken));
     }
 
+    // Валидный refresh-токен обменивается на новую рабочую пару токенов.
     @Test
     void refreshUserTokensWithRefreshTokenReturnsNewTokens() {
         User user = User.builder().id(1L).name("Sergey").role(Role.ROLE_USER).build();

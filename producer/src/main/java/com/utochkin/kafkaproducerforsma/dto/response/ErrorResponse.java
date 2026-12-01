@@ -4,6 +4,10 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
+/**
+ * Универсальное тело ошибки API: {"messageError": "..."}.
+ * Заполняется ExceptionControllerAdvice по типу исключения.
+ */
 @Data
 @AllArgsConstructor
 @Schema(description = "Возвращаемая ошибка")

@@ -14,6 +14,7 @@ public class KafkaSenderServiceTest extends BaseSpringTestFull {
     @Autowired
     private KafkaSenderService kafkaSenderService;
 
+    // Сообщение уходит в топик с ключом userId и сериализуется корректно.
     @Test
     void send() {
         PostDto postDto = PostDto.builder()

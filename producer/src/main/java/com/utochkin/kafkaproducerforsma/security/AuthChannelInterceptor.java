@@ -11,6 +11,11 @@ import org.springframework.messaging.support.MessageHeaderAccessor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
+/**
+ * Аутентифицирует STOMP-команду CONNECT.
+ * WebSocket-трафик не проходит через сервлетную цепочку фильтров Spring Security,
+ * поэтому JWT проверяется прямо во входящем канале сообщений.
+ */
 @Component
 @RequiredArgsConstructor
 public class AuthChannelInterceptor implements ChannelInterceptor {
@@ -22,10 +27,13 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
         StompHeaderAccessor accessor =
                 MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
         if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
+            // Исключение здесь отклоняет сам фрейм CONNECT: соединение закрывается
+            // до того, как будет принят хоть один чат-фрейм.
             String token = extractAccessToken(accessor);
             if (token == null || !jwtTokenProvider.validateAccessToken(token)) {
                 throw new MessagingException("Missing or invalid access token");
             }
+            // Аутентифицированный пользователь становится Principal'ом всей сессии.
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
             accessor.setUser(authentication);
         }

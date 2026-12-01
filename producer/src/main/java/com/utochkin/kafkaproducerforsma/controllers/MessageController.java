@@ -16,11 +16,18 @@ import org.springframework.web.bind.annotation.RequestMapping;
 
 import java.security.Principal;
 
+/**
+ * WebSocket (STOMP) эндпоинты чата.
+ * Отправитель всегда берётся из аутентифицированного Principal (JWT),
+ * а не из тела сообщения — подменить отправителя клиент не может.
+ */
 @RequiredArgsConstructor
 @Controller
 public class MessageController {
 
     private final MessageService messageService;
+    // Отправляет ответы в адресацию конкретного чата (/chat/{chatId}), а не
+    // всем подряд: трафик видят только участники этого чата.
     private final SimpMessagingTemplate messagingTemplate;
 
     @RequestMapping("/start")
@@ -32,6 +39,7 @@ public class MessageController {
     public void addMessage(@DestinationVariable Long chatId,
                            @Payload @Valid MessageDto messageDTO,
                            Principal principal) {
+        // principal.getName() — это subject JWT, то есть настоящее имя отправителя.
         MessageDto saved = messageService.addMessage(chatId, messageDTO, principal.getName());
         messagingTemplate.convertAndSend("/chat/" + chatId, saved);
     }

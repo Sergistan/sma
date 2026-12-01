@@ -26,6 +26,10 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+/**
+ * REST-контроллер постов: CRUD, лента подписок (multipart: postDto + файл).
+ * getAllPosts доступен только администратору (@PreAuthorize).
+ */
 @RestController
 @RequestMapping("/api/v1/post")
 @RequiredArgsConstructor

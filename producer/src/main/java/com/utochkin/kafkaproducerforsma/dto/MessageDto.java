@@ -12,6 +12,10 @@ import lombok.NoArgsConstructor;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/**
+ * DTO сообщения чата. id, senderName и sentAt — только для чтения:
+ * сервер назначает их сам, клиент прислать не может.
+ */
 @Data
 @AllArgsConstructor
 @NoArgsConstructor

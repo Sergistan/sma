@@ -8,6 +8,10 @@ import org.springframework.format.annotation.DateTimeFormat;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 
+/**
+ * Сообщение чата: текст, время отправки, отправитель и чат (ManyToOne).
+ * Содержательные поля помечены @JsonIgnore, чтобы сущность не утекала в JSON.
+ */
 @Entity
 @Getter
 @Setter

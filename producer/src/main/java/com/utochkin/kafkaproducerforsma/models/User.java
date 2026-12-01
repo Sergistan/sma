@@ -9,6 +9,11 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 
+/**
+ * Пользователь. Связи: посты (OneToMany), друзья/подписчики/заявки в друзья
+ * (ManyToMany через таблицы friends/followers/friend_requests) и чаты.
+ * Вспомогательные методы поддерживают обе стороны связей в согласованном виде.
+ */
 @NoArgsConstructor
 @AllArgsConstructor
 @Setter

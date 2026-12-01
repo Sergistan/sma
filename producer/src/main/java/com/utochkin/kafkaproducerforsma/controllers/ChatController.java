@@ -21,6 +21,10 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 
+/**
+ * REST-контроллер чатов: создание, вступление/выход, история сообщений.
+ * getAllChats доступен только администратору (@PreAuthorize).
+ */
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/v1/chat")
