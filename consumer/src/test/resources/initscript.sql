@@ -42,3 +42,11 @@ create table if not exists messages
     sender_id bigserial    references users (id) on delete set null,
     chat_id   bigserial    references chats (id) on delete set null
 );
+
+-- Дедупликация Kafka-событий: eventId уже обработан — повторная доставка
+-- не должна оборачиваться повторными письмами (at-least-once).
+create table if not exists processed_messages
+(
+    event_id     varchar(64) primary key,
+    processed_at timestamp not null default now()
+);

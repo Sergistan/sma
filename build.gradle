@@ -2,3 +2,12 @@ plugins {
     id 'org.springframework.boot' version '3.2.12' apply false
     id 'io.spring.dependency-management' version '1.1.4' apply false
 }
+
+// Единая кодировка исходников для всех модулей монорепо: без этого javac на
+// Windows берёт платформенную cp1251, и русские комментарии/литералы в UTF-8
+// либо теряются, либо ломают компиляцию (байт 0x98 непредставим в cp1251).
+subprojects {
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+}

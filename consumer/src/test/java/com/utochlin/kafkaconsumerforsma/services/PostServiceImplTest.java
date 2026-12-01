@@ -1,8 +1,10 @@
 package com.utochlin.kafkaconsumerforsma.services;
 
 import com.utochkin.common.dto.PostDto;
+import com.utochlin.kafkaconsumerforsma.models.ProcessedMessage;
 import com.utochlin.kafkaconsumerforsma.models.Role;
 import com.utochlin.kafkaconsumerforsma.models.User;
+import com.utochlin.kafkaconsumerforsma.repositories.ProcessedMessageRepository;
 import com.utochlin.kafkaconsumerforsma.repositories.UserRepository;
 import com.utochlin.kafkaconsumerforsma.services.impl.PostServiceImpl;
 import org.junit.jupiter.api.Assertions;
@@ -25,7 +27,8 @@ import static org.mockito.Mockito.*;
 /**
  * Правила рассылки уведомлений: нет подписчиков — писем нет; null-поля
  * (createdAt, imageLink) не роняют отправку; сбой одного адресата
- * не останавливает доставку остальным.
+ * не останавливает доставку остальным; повторная доставка того же
+ * eventId писем не дублирует (идемпотентность).
  */
 @ExtendWith(MockitoExtension.class)
 class PostServiceImplTest {
@@ -34,6 +37,8 @@ class PostServiceImplTest {
     private PostServiceImpl postService;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private ProcessedMessageRepository processedMessageRepository;
     @Mock
     private JavaMailSender javaMailSender;
     private User user1;
@@ -134,5 +139,51 @@ class PostServiceImplTest {
                 () -> postService.notifySubscribersAboutPost(user2.getId(), postDto));
 
         verify(javaMailSender, times(2)).send(any(SimpleMailMessage.class));
+    }
+
+    // Повторная доставка того же eventId (Kafka at-least-once): маркер
+    // уже существует -> письма не отправляются повторно.
+    @Test
+    void duplicateEventIdSkipsMailing() {
+        user2.setFollowers(Set.of(user1));
+        postDto.setEventId("dup-event-1");
+
+        // saveAndFlush уже бросал DataIntegrityViolationException -> дубль.
+        Mockito.when(processedMessageRepository.saveAndFlush(any(ProcessedMessage.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+
+        postService.notifySubscribersAboutPost(user2.getId(), postDto);
+
+        verify(javaMailSender, never()).send(any(SimpleMailMessage.class));
+    }
+
+    // Первая обработка события с eventId: маркер пишется, письмо уходит.
+    @Test
+    void firstEventIdSavesMarkerAndSendsMail() {
+        user2.setFollowers(Set.of(user1));
+        postDto.setEventId("new-event-1");
+
+        Mockito.when(userRepository.findById(user2.getId())).thenReturn(Optional.of(user2));
+        Mockito.when(processedMessageRepository.saveAndFlush(any(ProcessedMessage.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        postService.notifySubscribersAboutPost(user2.getId(), postDto);
+
+        verify(processedMessageRepository, times(1)).saveAndFlush(any(ProcessedMessage.class));
+        verify(javaMailSender, times(1)).send(any(SimpleMailMessage.class));
+    }
+
+    // Событие без eventId (старый формат до outbox) — легаси-режим без дедупа.
+    @Test
+    void nullEventIdSendsMailWithoutDedup() {
+        user2.setFollowers(Set.of(user1));
+        postDto.setEventId(null);
+
+        Mockito.when(userRepository.findById(user2.getId())).thenReturn(Optional.of(user2));
+
+        postService.notifySubscribersAboutPost(user2.getId(), postDto);
+
+        verify(processedMessageRepository, never()).saveAndFlush(any());
+        verify(javaMailSender, times(1)).send(any(SimpleMailMessage.class));
     }
 }

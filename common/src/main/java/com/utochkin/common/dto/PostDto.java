@@ -64,4 +64,7 @@ public class PostDto implements Serializable {
     @Length(max = 255, message = "authorName length must be smaller than 255 symbols.")
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private String authorName;
+
+    @Schema(description = "Идентификатор события (UUID из outbox): по нему consumer отличает повторы доставки от новых постов", example = "7fa3c6f2-8dee-4eff-aa0b-48e4f4a4c0ef", type = "string", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+    private String eventId;
 }

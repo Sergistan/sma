@@ -32,3 +32,9 @@ databaseChangeLog:
   - include:
       file: /tables/alter_schema.sql
       relativeToChangeLogFile: true
+  - include:
+      file: /tables/outbox.sql
+      relativeToChangeLogFile: true
+  - include:
+      file: /tables/processed_messages.sql
+      relativeToChangeLogFile: true

@@ -4,13 +4,16 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.kafka.annotation.EnableKafka;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Точка входа приложения-продюсера: REST API, WebSocket-чат, JWT-безопасность.
- * @EnableCaching включает кэш постов в Redis, @EnableKafka — отправку событий.
+ * @EnableCaching включает кэш постов в Redis, @EnableKafka — отправку событий,
+ * @EnableScheduling — релей outbox (KafkaOutboxRelay).
  */
 @EnableCaching
 @EnableKafka
+@EnableScheduling
 @SpringBootApplication
 public class KafkaProducerForSmaApplication {
 

@@ -8,12 +8,13 @@ import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.PostMapper;
 import com.utochkin.kafkaproducerforsma.models.Post;
 import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.kafkaproducerforsma.outbox.OutboxService;
 import com.utochkin.kafkaproducerforsma.repository.PostRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
-import com.utochkin.kafkaproducerforsma.sender.KafkaSenderService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.PostService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
@@ -22,15 +23,14 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
 /**
  * Сервис постов: CRUD, лента подписок, картинки в объектном хранилище
- * (через ImageStorageService) и события в Kafka после коммита.
+ * (через ImageStorageService). События о постах пишутся в outbox в той же
+ * транзакции — их доставкой в Kafka занимается KafkaOutboxRelay.
  */
 @Service
 @RequiredArgsConstructor
@@ -42,7 +42,12 @@ public class PostServiceImpl implements PostService {
     private final UserRepository userRepository;
     // Хранение картинок инкапсулировано в отдельном сервисе.
     private final ImageStorageService imageStorageService;
-    private final KafkaSenderService kafkaSenderService;
+    // Outbox: событие коммитится атомарно с постом, шлёт его релей.
+    private final OutboxService outboxService;
+
+    // Топик уведомлений о постах (sma.kafka.topic-notification-user).
+    @Value("${sma.kafka.topic-notification-user}")
+    private String topicNotification;
 
     // Создание поста: автор — владелец токена, картинка (если есть) — в хранилище.
     @Override
@@ -66,7 +71,8 @@ public class PostServiceImpl implements PostService {
         postRepository.save(createdPost);
         PostDto savedPostDto = postMapper.toDto(createdPost);
 
-        sendNotificationAfterCommit(savedPostDto, user.getId());
+        // Событие пишется в outbox той же транзакцией, что и пост: атомарно.
+        outboxService.append(topicNotification, user.getId(), savedPostDto);
 
         return savedPostDto;
     }
@@ -105,7 +111,7 @@ public class PostServiceImpl implements PostService {
         postRepository.save(updatePost);
         PostDto updatedPostDto = postMapper.toDto(updatePost);
 
-        sendNotificationAfterCommit(updatedPostDto, post.getUser().getId());
+        outboxService.append(topicNotification, post.getUser().getId(), updatedPostDto);
 
         return updatedPostDto;
     }
@@ -156,22 +162,6 @@ public class PostServiceImpl implements PostService {
         List<String> allNameAdmins = userRepository.getAllNameAdmins();
         if (allNameAdmins.stream().noneMatch(x -> x.equals(name))) {
             throw new ForbiddenException("Error: access denied!");
-        }
-    }
-
-    // Отправка строго ПОСЛЕ коммита: если транзакция откатится, событие не
-    // должно дойти до Kafka (защита от dual-write — расхождения БД и брокера).
-    private void sendNotificationAfterCommit(PostDto postDto, Long authorId) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    kafkaSenderService.send(postDto, authorId);
-                }
-            });
-        } else {
-            // Вне транзакции (например, в юнит-тестах) отправляем сразу.
-            kafkaSenderService.send(postDto, authorId);
         }
     }
 }

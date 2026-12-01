@@ -31,6 +31,12 @@ spring:
     hibernate:
       ddl-auto: none
     show-sql: true
+    properties:
+      hibernate:
+        # Анти-N+1: ленивые ассоциации (author у постов, sender у сообщений,
+        # users у чатов) загружаются одним SELECT ... IN (...) на страницу
+        # результата, а не отдельным запросом на каждую строку.
+        default_batch_fetch_size: 32
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
     enabled: true

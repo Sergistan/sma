@@ -10,7 +10,7 @@ import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.PostRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
-import com.utochkin.kafkaproducerforsma.sender.KafkaSenderService;
+import com.utochkin.kafkaproducerforsma.outbox.OutboxService;
 import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import org.junit.jupiter.api.Assertions;
@@ -55,7 +55,7 @@ class PostServiceImplTest {
     @Mock
     private ImageStorageService imageStorageService;
     @Mock
-    private KafkaSenderService kafkaSenderService;
+    private OutboxService outboxService;
     @Mock
     private MultipartFile multipartFile;
     @Mock
@@ -123,7 +123,7 @@ class PostServiceImplTest {
 
         Assertions.assertEquals(postDtoWithPicture, postService.createPost(postDto, multipartFile));
         verify(postRepository, times(1)).save(post);
-        verify(kafkaSenderService, times(1)).send(postDtoWithPicture, user.getId());
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(postDtoWithPicture));
     }
 
     // Создание поста без картинки: хранилище не вызывается вовсе.
@@ -176,7 +176,7 @@ class PostServiceImplTest {
 
         Assertions.assertEquals(postDtoWithPicture, postService.createPost(postDto, null));
         verify(postRepository, times(1)).save(post);
-        verify(kafkaSenderService, times(1)).send(postDtoWithPicture, user.getId());
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(postDtoWithPicture));
         // Без файла хранилище не должно вызываться вовсе.
         verify(imageStorageService, never()).uploadImage(any());
     }
@@ -220,7 +220,7 @@ class PostServiceImplTest {
         // Сбой загрузки картинки: пост не сохраняется и в Kafka ничего не уходит.
         Assertions.assertThrows(BadInputDataException.class, () -> postService.createPost(postDto, multipartFile));
         verify(postRepository, never()).save(any());
-        verify(kafkaSenderService, never()).send(any(), anyLong());
+        verify(outboxService, never()).append(any(), anyLong(), any());
     }
 
     // Чтение поста по id.
@@ -345,7 +345,7 @@ class PostServiceImplTest {
         // Старая картинка должна быть удалена из хранилища.
         verify(imageStorageService, times(1)).deleteImage("UUID + Date + picture.jpg");
         verify(postRepository, times(1)).save(updatePost);
-        verify(kafkaSenderService, times(1)).send(updatePostDtoWithPicture, user.getId());
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(updatePostDtoWithPicture));
     }
 
     // Чужой пост менять нельзя -> ForbiddenException.
@@ -464,7 +464,7 @@ class PostServiceImplTest {
         // Раньше картинки не было — удалять из хранилища нечего.
         verify(imageStorageService, never()).deleteImage(any());
         verify(postRepository, times(1)).save(updatePost);
-        verify(kafkaSenderService, times(1)).send(updatePostDtoWithPicture, user.getId());
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(updatePostDtoWithPicture));
     }
 
     // Удаление поста с картинкой: картинка удаляется вместе с постом.

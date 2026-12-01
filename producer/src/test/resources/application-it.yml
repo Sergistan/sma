@@ -10,3 +10,11 @@ spring:
     producer:
       security:
         protocol: PLAINTEXT
+
+sma:
+  outbox:
+    relay:
+      # В интеграционных тестах релей усыплён на час: OutboxRelayFlowTest
+      # вызывает dispatchPending() вручную, а фоновый тик не должен
+      # перехватывать запись раньше проверок теста.
+      fixed-delay-ms: 3600000
