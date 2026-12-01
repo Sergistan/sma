@@ -1,5 +1,3 @@
-version: '3'
-
 networks:
   app-network:
     driver: bridge
@@ -35,14 +33,12 @@ services:
       - kafdrop
       - db
       - redis
-      - minio
     env_file:
       - .env
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB_NAME}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USERNAME}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_LIQUIBASE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB_NAME}
       SPRING_LIQUIBASE_USER: ${POSTGRES_USERNAME}
       SPRING_LIQUIBASE_PASSWORD: ${POSTGRES_PASSWORD}
@@ -64,14 +60,12 @@ services:
       - producer_app
       - db
       - redis
-      - minio
     env_file:
       - .env
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB_NAME}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USERNAME}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       SPRING_LIQUIBASE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB_NAME}
       SPRING_LIQUIBASE_USER: ${POSTGRES_USERNAME}
       SPRING_LIQUIBASE_PASSWORD: ${POSTGRES_PASSWORD}
@@ -129,8 +123,10 @@ services:
       - cache:/data
 
   minio:
-    image: minio/minio:latest
+    image: quay.io/minio/minio:latest
     container_name: minio
+    profiles:
+      - minio
     networks:
       - app-network
     environment:
