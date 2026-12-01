@@ -12,8 +12,6 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.CacheManager;
-import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -38,11 +36,6 @@ public class AppConfig {
 
     private final JwtTokenProvider tokenProvider;
     private final MinioProperties minioProperties;
-
-    @Bean()
-    public CacheManager cacheManager() {
-        return new ConcurrentMapCacheManager();
-    }
 
     @Bean
     public MinioClient minioClient() {
@@ -123,7 +116,7 @@ public class AppConfig {
                                                     .write("Unauthorized.");
                                         }))
                 .authorizeHttpRequests(configurer ->
-                        configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/*")
+                        configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/actuator/health", "/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/*")
                                 .permitAll()
                                 .requestMatchers("/api/v1/post/getAllPosts").hasRole("ADMIN")
                                 .requestMatchers("/api/v1/user/getAllUsers").hasRole("ADMIN")

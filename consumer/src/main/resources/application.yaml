@@ -35,3 +35,9 @@ sma:
     topic-notification-user: topic-notification-user
     listener:
       auto-startup: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

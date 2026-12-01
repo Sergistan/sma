@@ -14,6 +14,7 @@ import org.springframework.kafka.test.utils.KafkaTestUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.KafkaContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -28,6 +29,9 @@ import java.util.Map;
 public class BaseSpringTestFull {
     static String DOCKER_IMAGE_KAFKA = "confluentinc/cp-kafka:7.4.0";
     static KafkaContainer kafkaContainer = new KafkaContainer(DockerImageName.parse(DOCKER_IMAGE_KAFKA));
+    static final GenericContainer<?> redisContainer = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+            .withCommand("redis-server", "--requirepass", "testpassword")
+            .withExposedPorts(6379);
     static KafkaTemplate<Long, Object> kafkaTemplate;
     static Consumer<Long, String> kafkaConsumer;
 
@@ -42,6 +46,11 @@ public class BaseSpringTestFull {
         registry.add("spring.kafka.bootstrap-servers", kafkaContainer::getBootstrapServers);
         registry.add("spring.kafka.consumer.bootstrap-servers", kafkaContainer::getBootstrapServers);
         registry.add("spring.kafka.producer.bootstrap-servers", kafkaContainer::getBootstrapServers);
+
+        redisContainer.start();
+        registry.add("spring.data.redis.host", redisContainer::getHost);
+        registry.add("spring.data.redis.port", () -> String.valueOf(redisContainer.getMappedPort(6379)));
+        registry.add("spring.data.redis.password", () -> "testpassword");
 
         kafkaTemplate = prepareKafkaTemplate();
         kafkaConsumer = prepareConsumer();

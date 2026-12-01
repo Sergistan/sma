@@ -9,7 +9,8 @@ spring:
       max-file-size: 10MB
   cache:
     type: redis
-    cache-names: redis-cache
+    redis:
+      time-to-live: 3600000
   data:
     redis:
       host: ${REDIS_HOST}
@@ -46,6 +47,12 @@ springdoc:
 sma:
   kafka:
     topic-notification-user: topic-notification-user
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
 
 
 
