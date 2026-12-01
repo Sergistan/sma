@@ -10,8 +10,8 @@ pipeline {
         }
         stage('Build docker images') {
             steps {
-                bat 'docker build -f Dockerfile-producer -t sma-producer .'
-                bat 'docker build -f Dockerfile-consumer -t sma-consumer .'
+                bat 'docker build -f producer/Dockerfile -t sma-producer .'
+                bat 'docker build -f consumer/Dockerfile -t sma-consumer .'
             }
         }
     }

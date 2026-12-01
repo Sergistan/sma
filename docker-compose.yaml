@@ -23,7 +23,8 @@ volumes:
 services:
   producer_app:
     build:
-      dockerfile: Dockerfile-producer
+      context: .
+      dockerfile: producer/Dockerfile
     container_name: KafkaProducer-for-SMA
     networks:
       - app-network
@@ -49,7 +50,8 @@ services:
 
   consumer_app:
     build:
-      dockerfile: Dockerfile-consumer
+      context: .
+      dockerfile: consumer/Dockerfile
     container_name: KafkaConsumer-for-SMA
     networks:
       - app-network
