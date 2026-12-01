@@ -35,6 +35,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
+      minio:
+        condition: service_healthy
       zookeeper:
         condition: service_started
       kafdrop:
@@ -49,6 +51,9 @@ services:
       SPRING_LIQUIBASE_USER: ${POSTGRES_USERNAME}
       SPRING_LIQUIBASE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+      # Внутри docker-сети producer ходит в MinIO по имени сервиса,
+      # а не по адресу из .env (он предназначен для запуска с хоста).
+      MINIO_URL: http://minio:9000
       TZ: Europe/Moscow
     ports:
       - '127.0.0.1:8080:8080'
@@ -145,22 +150,30 @@ services:
       retries: 5
 
   minio:
-    image: quay.io/minio/minio:latest
+    # MinIO убрал open-source-релизы: dl.min.io отдаёт 410, docker.io/minio/minio
+    # и quay.io/minio/minio удалены. Используем замороженный bitnami-образ —
+    # это тот же MinIO-сервер (SDK и presigned-URL работают без изменений кода).
+    image: bitnamilegacy/minio:2025.7.23-debian-12-r5
     container_name: minio
-    profiles:
-      - minio
     networks:
       - app-network
     environment:
       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
       TZ: Europe/Moscow
-    command: minio server /data/minio --console-address ':9090'
     ports:
+      # API (producer ходит сюда) и веб-консоль (внутри — :9001,
+      # снаружи 9090, т.к. 9001 занят kafdrop).
       - '127.0.0.1:9000:9000'
-      - '127.0.0.1:9090:9090'
+      - '127.0.0.1:9090:9001'
     volumes:
-      - minio-data:/data/minio
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   zookeeper:
     image: zookeeper:3.7.2

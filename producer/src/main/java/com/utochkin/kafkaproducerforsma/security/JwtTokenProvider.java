@@ -43,29 +43,31 @@ public class JwtTokenProvider {
     // Короткоживущий токен для REST-запросов; несёт роль пользователя для авторизации.
     // Claim "typ" отделяет access-токены от refresh-токенов, чтобы утёкший
     // refresh-токен нельзя было подставить в заголовок Authorization как access.
+    // API JJWT 0.12: subject/claim/expiration вместо deprecated set*-методов.
     public String createAccessToken(final Long userId, final String username, final Role role) {
-        Claims claims = Jwts.claims().setSubject(username);
-        claims.put("id", userId);
-        claims.put("role", role);
-        claims.put("typ", "access");
         Instant validity = Instant.now()
                 .plus(jwtProperties.getAccess(), ChronoUnit.HOURS);
-        return Jwts.builder().
-                setClaims(claims).setExpiration(Date.from(validity))
-                .signWith(key)
+        return Jwts.builder()
+                .subject(username)
+                .claim("id", userId)
+                .claim("role", role)
+                .claim("typ", "access")
+                .expiration(Date.from(validity))
+                .signWith(key, Jwts.SIG.HS256)
                 .compact();
     }
 
     // Долгоживущий токен (30 дней): используется только для получения новой пары
     // токенов через эндпоинт /refresh.
     public String createRefreshToken(final Long userId, final String username) {
-        Claims claims = Jwts.claims().setSubject(username);
-        claims.put("id", userId);
-        claims.put("typ", "refresh");
         Instant validity = Instant.now()
                 .plus(jwtProperties.getRefresh(), ChronoUnit.DAYS);
-        return Jwts.builder().setClaims(claims).setExpiration(Date.from(validity))
-                .signWith(key)
+        return Jwts.builder()
+                .subject(username)
+                .claim("id", userId)
+                .claim("typ", "refresh")
+                .expiration(Date.from(validity))
+                .signWith(key, Jwts.SIG.HS256)
                 .compact();
     }
 
@@ -93,34 +95,35 @@ public class JwtTokenProvider {
     }
 
     // За один проход проверяет подпись, срок действия и ожидаемый тип токена.
+    // parseSignedClaims сам бросает исключение при битой подписи или просрочке
+    // (JwtTokenFilter ловит его и оставляет запрос анонимным), поэтому здесь
+    // остаётся сверить только claim "typ".
     public boolean validateToken(final String token, final String expectedType) {
-        Jws<Claims> claims = Jwts
-                .parserBuilder()
-                .setSigningKey(key)
+        Jws<Claims> claims = Jwts.parser()
+                .verifyWith(key)
                 .build()
-                .parseClaimsJws(token);
-        return !claims.getBody().getExpiration().before(new Date())
-                && expectedType.equals(claims.getBody().get("typ"));
+                .parseSignedClaims(token);
+        return expectedType.equals(claims.getPayload().get("typ"));
     }
 
+    // Id пользователя, зашитый в токен (используется в /refresh).
     private String getId(final String token) {
-        return Jwts
-                .parserBuilder()
-                .setSigningKey(key)
+        return Jwts.parser()
+                .verifyWith(key)
                 .build()
-                .parseClaimsJws(token)
-                .getBody()
+                .parseSignedClaims(token)
+                .getPayload()
                 .get("id")
                 .toString();
     }
 
+    // Имя пользователя (subject) из токена — для загрузки UserDetails.
     private String getUsername(final String token) {
-        return Jwts
-                .parserBuilder()
-                .setSigningKey(key)
+        return Jwts.parser()
+                .verifyWith(key)
                 .build()
-                .parseClaimsJws(token)
-                .getBody()
+                .parseSignedClaims(token)
+                .getPayload()
                 .getSubject();
     }
 

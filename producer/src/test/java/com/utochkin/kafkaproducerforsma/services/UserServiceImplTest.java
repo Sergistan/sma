@@ -1,6 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services;
 
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
+import com.utochkin.kafkaproducerforsma.events.FriendDeletedEvent;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
@@ -9,7 +10,6 @@ import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
-import com.utochkin.kafkaproducerforsma.services.impl.ChatServiceImpl;
 import com.utochkin.kafkaproducerforsma.services.impl.UserServiceImpl;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -18,6 +18,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -43,7 +44,7 @@ class UserServiceImplTest {
     @Mock
     private Authentication authentication;
     @Mock
-    private ChatServiceImpl chatService;
+    private ApplicationEventPublisher eventPublisher;
     @Mock
     private PasswordEncoder passwordEncoder;
 
@@ -593,9 +594,10 @@ class UserServiceImplTest {
 
         Assertions.assertTrue(user1.getChats().stream().anyMatch(x -> user2.getChats().contains(x)));
 
-        chatService.deleteChatById(chat.getId());
-
         Assertions.assertEquals(user1.getId(), userService.deleteFriend(user2.getId()));
+        // Вместо прямого вызова ChatService сервис публикует событие
+        // FriendDeletedEvent — слушатель удалит чат после коммита.
+        verify(eventPublisher).publishEvent(new FriendDeletedEvent(chat.getId()));
         Assertions.assertFalse(user2.getFollowers().contains(user1));
         Assertions.assertFalse(user1.getFriends().contains(user2));
         Assertions.assertFalse(user2.getFriends().contains(user1));
@@ -647,7 +649,7 @@ class UserServiceImplTest {
         Assertions.assertTrue(user2.getChats().isEmpty());
 
         Assertions.assertEquals(user1.getId(), userService.deleteFriend(user2.getId()));
-        verify(chatService, never()).deleteChatById(anyLong());
+        verify(eventPublisher, never()).publishEvent(any(FriendDeletedEvent.class));
         Assertions.assertFalse(user2.getFollowers().contains(user1));
         Assertions.assertFalse(user1.getFriends().contains(user2));
         Assertions.assertFalse(user2.getFriends().contains(user1));

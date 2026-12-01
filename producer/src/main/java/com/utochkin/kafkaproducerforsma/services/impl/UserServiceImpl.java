@@ -1,6 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services.impl;
 
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
+import com.utochkin.kafkaproducerforsma.events.FriendDeletedEvent;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ChatNotFoundException;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
@@ -9,9 +10,9 @@ import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
-import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
-import org.springframework.context.annotation.Lazy;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -26,26 +27,17 @@ import java.util.List;
  * принятие заявки делает пользователей друзьями (и взаимными подписчиками).
  */
 @Service
+@RequiredArgsConstructor
 @Transactional
 public class UserServiceImpl implements UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
-    // Циклическая зависимость: ChatServiceImpl требует UserService, а этот
-    // сервис нужен ChatService при удалении друга. @Lazy стоит ТОЛЬКО на этом
-    // параметре — Spring подставляет прокси, и оба бина создаются без цикла.
-    private final ChatService chatService;
-
-    public UserServiceImpl(UserRepository userRepository,
-                           PasswordEncoder passwordEncoder,
-                           UserMapper userMapper,
-                           @Lazy ChatService chatService) {
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.userMapper = userMapper;
-        this.chatService = chatService;
-    }
+    // Публикация событий вместо прямого вызова ChatService развязывает цикл
+    // UserService -> ChatService -> UserService: этот сервис ничего не знает
+    // о чатах, за расчистку чата отвечает FriendDeletedEventListener.
+    private final ApplicationEventPublisher eventPublisher;
 
     // Ищет пользователя по имени; 404, если не найден.
     @Transactional(readOnly = true)
@@ -136,7 +128,8 @@ public class UserServiceImpl implements UserService {
     }
 
     // Удаление из друзей: инициатор отписывается, второй остаётся подписчиком.
-    // Чат между бывшими друзьями удаляется вместе с историей сообщений.
+    // Чат между бывшими друзьями удаляется ПОСЛЕ коммита этой транзакции —
+    // слушателем FriendDeletedEventListener по событию FriendDeletedEvent.
     @Override
     public Long deleteFriend(Long userIdDeleted) {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -153,7 +146,7 @@ public class UserServiceImpl implements UserService {
         if (user.getChats().stream()
                 .anyMatch(chat -> userDeleted.getChats().contains(chat))) {
             Chat chat = user.getChats().stream().filter(x -> x.getUsers().contains(userDeleted)).findFirst().orElseThrow(ChatNotFoundException::new);
-            chatService.deleteChatById(chat.getId());
+            eventPublisher.publishEvent(new FriendDeletedEvent(chat.getId()));
         }
         return user.getId();
     }
