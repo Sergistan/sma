@@ -5,14 +5,13 @@ import lombok.*;
 
 import java.io.Serializable;
 import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
 
 /**
  * Пользователь (копия модели producer для локальной БД consumer'а).
- * Связи: посты (OneToMany), друзья/подписчики/заявки в друзья
- * (ManyToMany через таблицы friends/followers/friend_requests) и чаты.
+ * Связи: друзья/подписчики/заявки в друзья (ManyToMany через таблицы
+ * friends/followers/friend_requests) и чаты.
  */
 @NoArgsConstructor
 @AllArgsConstructor
@@ -43,11 +42,6 @@ public class User implements Serializable {
     @Enumerated(value = EnumType.STRING)
     private Role role;
 
-    // Посты пользователя (обратная сторона связи Post.user).
-    @Builder.Default
-    @OneToMany(mappedBy = "user")
-    private List<Post> posts = new LinkedList<>();
-
     // Друзья — симметричная связь ManyToMany через таблицу friends.
     @Builder.Default
     @ManyToMany
@@ -58,7 +52,8 @@ public class User implements Serializable {
     @EqualsAndHashCode.Exclude
     private Set<User> friends = new HashSet<>();
 
-    // Подписчики (жертвователи заявок): односторонняя связь через followers.
+    // Подписчики (отправители принятых/отклонённых заявок): односторонняя
+    // связь через followers.
     @Builder.Default
     @ManyToMany
     @JoinTable(name = "followers",

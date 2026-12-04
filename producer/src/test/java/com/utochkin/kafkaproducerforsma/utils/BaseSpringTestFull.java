@@ -3,13 +3,10 @@ package com.utochkin.kafkaproducerforsma.utils;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.LongDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
-import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -32,7 +29,6 @@ public class BaseSpringTestFull {
     static final GenericContainer<?> redisContainer = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
             .withCommand("redis-server", "--requirepass", "testpassword")
             .withExposedPorts(6379);
-    static KafkaTemplate<Long, Object> kafkaTemplate;
     // protected: outbox-тест читает консьюмер напрямую (поиск записи по eventId).
     protected static Consumer<Long, String> kafkaConsumer;
 
@@ -55,17 +51,7 @@ public class BaseSpringTestFull {
         registry.add("spring.data.redis.port", () -> String.valueOf(redisContainer.getMappedPort(6379)));
         registry.add("spring.data.redis.password", () -> "testpassword");
 
-        kafkaTemplate = prepareKafkaTemplate();
         kafkaConsumer = prepareConsumer();
-    }
-
-    static private KafkaTemplate<Long, Object> prepareKafkaTemplate() {
-        Map<String, Object> producerProps = KafkaTestUtils.producerProps(kafkaContainer.getBootstrapServers());
-        producerProps.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
-        producerProps.put(ProducerConfig.RETRIES_CONFIG, 5);
-
-        DefaultKafkaProducerFactory<Long, Object> producerFactory = new DefaultKafkaProducerFactory<>(producerProps);
-        return new KafkaTemplate<>(producerFactory);
     }
 
     static private Consumer<Long, String> prepareConsumer() {

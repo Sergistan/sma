@@ -103,7 +103,7 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Incorrect username and/or password"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Неверное имя пользователя и/или пароль"));
     }
 
     @Test
@@ -162,7 +162,7 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Incorrect username and/or password"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Неверное имя пользователя и/или пароль"));
     }
 
     @Test
@@ -187,7 +187,7 @@ class AuthControllerTest {
     @Test
     // Невалидный refresh-токен -> 403.
     void refreshAccessDenied() throws Exception {
-        doThrow(new ForbiddenException("Access denied")).when(authService).refresh(anyString());
+        doThrow(new ForbiddenException("Доступ запрещён")).when(authService).refresh(anyString());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/refresh")
@@ -195,7 +195,7 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Access denied"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Доступ запрещён"));
     }
 
     @Test
@@ -209,7 +209,7 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Incorrect username and/or password"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Неверное имя пользователя и/или пароль"));
     }
 
     public static String asJsonString(final Object obj) {

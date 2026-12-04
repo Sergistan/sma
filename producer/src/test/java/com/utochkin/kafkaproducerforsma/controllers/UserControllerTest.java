@@ -61,160 +61,149 @@ class UserControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Отправка заявки в друзья.
-    void createFriendRequest() throws Exception {
-        Long userTo = 2L;
-        Long userIdFrom = 1L;
+    void sendFriendRequest() throws Exception {
+        Long recipientId = 2L;
+        Long requesterId = 1L;
 
-        when(userService.createFriendRequest(userTo)).thenReturn(userIdFrom);
+        when(userService.sendFriendRequest(recipientId)).thenReturn(requesterId);
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/createFriendRequest")
-                        .param("userIdTo", String.valueOf(userTo)))
+                        .post("/api/v1/users/" + recipientId + "/friend-requests"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("User with id = 1 send friend request to user with id = 2"));
+                .andExpect(content().string("Пользователь с id = 1 отправил заявку в друзья пользователю с id = 2"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Заявка самому себе -> 400.
-    void createFriendRequestBadInputDataExceptionRequestToYourself() throws Exception {
-        doThrow(new BadInputDataException("You can't send a request to yourself")).when(userService).createFriendRequest(any());
+    void sendFriendRequestBadInputDataExceptionRequestToYourself() throws Exception {
+        doThrow(new BadInputDataException("Нельзя отправить заявку самому себе")).when(userService).sendFriendRequest(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/createFriendRequest")
-                        .param("userIdTo", String.valueOf(2L)))
+                        .post("/api/v1/users/2/friend-requests"))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("You can't send a request to yourself"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Нельзя отправить заявку самому себе"));
     }
 
 
     @Test
     @WithMockUser(roles = "USER")
     // Повторная заявка другу -> 400.
-    void createFriendRequestBadInputDataExceptionAlreadyHaveFriend() throws Exception {
-        doThrow(new BadInputDataException("User with id = 1 already have friend with id = 2")).when(userService).createFriendRequest(any());
+    void sendFriendRequestBadInputDataExceptionAlreadyHaveFriend() throws Exception {
+        doThrow(new BadInputDataException("Пользователь с id = 1 уже дружит с пользователем с id = 2")).when(userService).sendFriendRequest(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/createFriendRequest")
-                        .param("userIdTo", String.valueOf(2L)))
+                        .post("/api/v1/users/2/friend-requests"))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("User with id = 1 already have friend with id = 2"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 1 уже дружит с пользователем с id = 2"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Принятие заявки в друзья.
     void acceptFriendRequest() throws Exception {
-        Long userIdSendedRequest = 1L;
-        Long userIdAccepted = 2L;
+        Long requesterId = 1L;
+        Long accepterId = 2L;
 
-        when(userService.acceptFriendRequest(userIdSendedRequest)).thenReturn(userIdAccepted);
+        when(userService.acceptFriendRequest(requesterId)).thenReturn(accepterId);
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/acceptFriendRequest")
-                        .param("userIdSendedRequest", String.valueOf(userIdSendedRequest)))
+                        .put("/api/v1/users/" + requesterId + "/friend-requests"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("User with id = 2 accept friend request to user with id = 1"));
+                .andExpect(content().string("Пользователь с id = 2 принял заявку в друзья от пользователя с id = 1"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Принятие несуществующей заявки -> 400.
     void acceptFriendRequestBadInputDataException() throws Exception {
-        doThrow(new BadInputDataException("User with id = 2 already friend with id = 1")).when(userService).acceptFriendRequest(any());
+        doThrow(new BadInputDataException("Пользователь с id = 2 уже дружит с пользователем с id = 1")).when(userService).acceptFriendRequest(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/acceptFriendRequest")
-                        .param("userIdSendedRequest", String.valueOf(1L)))
+                        .put("/api/v1/users/1/friend-requests"))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("User with id = 2 already friend with id = 1"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 2 уже дружит с пользователем с id = 1"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Отклонение заявки в друзья.
-    void refuseFriendRequest() throws Exception {
-        Long userIdSendedRequest = 1L;
-        Long userRefusedRequest = 2L;
+    void rejectFriendRequest() throws Exception {
+        Long requesterId = 1L;
+        Long rejecterId = 2L;
 
-        when(userService.refuseFriendRequest(userIdSendedRequest)).thenReturn(userRefusedRequest);
+        when(userService.rejectFriendRequest(requesterId)).thenReturn(rejecterId);
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/refuseFriendRequest")
-                        .param("userIdSendedRequest", String.valueOf(userIdSendedRequest)))
+                        .delete("/api/v1/users/" + requesterId + "/friend-requests"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("User with id = 2 refused friend request to user with id = 1"));
+                .andExpect(content().string("Пользователь с id = 2 отклонил заявку в друзья от пользователя с id = 1"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Отклонение несуществующей заявки -> 400.
-    void refuseFriendRequestBadInputDataException() throws Exception {
-        doThrow(new BadInputDataException("User with id = 2 already accept friend request user with id = 1")).when(userService).refuseFriendRequest(any());
+    void rejectFriendRequestBadInputDataException() throws Exception {
+        doThrow(new BadInputDataException("Пользователь с id = 2 уже принял заявку пользователя с id = 1")).when(userService).rejectFriendRequest(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/refuseFriendRequest")
-                        .param("userIdSendedRequest", String.valueOf(1L)))
+                        .delete("/api/v1/users/1/friend-requests"))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("User with id = 2 already accept friend request user with id = 1"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 2 уже принял заявку пользователя с id = 1"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
-    // Отписка подписчика.
-    void refuseFollower() throws Exception {
+    // Отписка от пользователя.
+    void unfollowUser() throws Exception {
         Long userId = 2L;
-        Long userRefused = 1L;
+        Long unfollowerId = 1L;
 
-        when(userService.refuseFollower(userId)).thenReturn(userRefused);
+        when(userService.unfollowUser(userId)).thenReturn(unfollowerId);
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/refuseFollower")
-                        .param("userId", String.valueOf(userId)))
+                        .delete("/api/v1/users/me/following/" + userId))
                 .andExpect(status().isOk())
-                .andExpect(content().string("User with id = 1 refused follower to user with id = 2"));
+                .andExpect(content().string("Пользователь с id = 1 отписался от пользователя с id = 2"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
-    // Отписка несуществующего подписчика -> 400.
-    void refuseFollowerBadInputDataException() throws Exception {
-        doThrow(new BadInputDataException("User with id = 1 not have follower on id = 2")).when(userService).refuseFollower(any());
+    // Отписка, когда подписки нет -> 400.
+    void unfollowUserBadInputDataException() throws Exception {
+        doThrow(new BadInputDataException("Пользователь с id = 1 не подписан на пользователя с id = 2")).when(userService).unfollowUser(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/user/refuseFollower")
-                        .param("userId", String.valueOf(2L)))
+                        .delete("/api/v1/users/me/following/2"))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("User with id = 1 not have follower on id = 2"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 1 не подписан на пользователя с id = 2"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Удаление из друзей.
     void deleteFriend() throws Exception {
-        Long userIdDeleted = 2L;
-        Long userId = 1L;
+        Long friendId = 2L;
+        Long initiatorId = 1L;
 
-        when(userService.deleteFriend(userIdDeleted)).thenReturn(userId);
+        when(userService.deleteFriend(friendId)).thenReturn(initiatorId);
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/user/deleteFriend")
-                        .param("userIdDeleted", String.valueOf(userIdDeleted)))
+                        .delete("/api/v1/users/" + friendId + "/friends"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("User with id = 1 delete friend with id = 2"));
+                .andExpect(content().string("Пользователь с id = 1 удалил из друзей пользователя с id = 2"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Удаление несуществующего друга -> 400.
     void deleteFriendBadInputDataException() throws Exception {
-        doThrow(new BadInputDataException("User with id = 1 not have friend with id = 2")).when(userService).deleteFriend(any());
+        doThrow(new BadInputDataException("У пользователя с id = 1 нет друга с id = 2")).when(userService).deleteFriend(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/user/deleteFriend")
-                        .param("userIdDeleted", String.valueOf(2L)))
+                        .delete("/api/v1/users/2/friends"))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("User with id = 1 not have friend with id = 2"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("У пользователя с id = 1 нет друга с id = 2"));
     }
 
     @Test
@@ -238,7 +227,7 @@ class UserControllerTest {
         when(userService.getAllUsers(any())).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsers"))
+                        .get("/api/v1/users"))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].name").value("Sergey"))
@@ -269,43 +258,43 @@ class UserControllerTest {
         when(userService.getAllUsers(any())).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsers"))
+                        .get("/api/v1/users"))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Id пользователя по имени.
-    void getIdUser() throws Exception {
+    void getUserIdByUsername() throws Exception {
         String username = "Sergey";
         Long userId = 1L;
 
-        when(userService.getIdUser(username)).thenReturn(userId);
+        when(userService.getUserIdByUsername(username)).thenReturn(userId);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getIdUserByUsername")
+                        .get("/api/v1/users/id-by-username")
                         .param("username", username))
                 .andExpect(status().isOk())
-                .andExpect(content().string("User id = 1 by username - Sergey"));
+                .andExpect(content().string("1"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Неизвестное имя пользователя -> 404.
-    void getIdUserWhenUserNotFound() throws Exception {
-        doThrow(new UserNotFoundException()).when(userService).getIdUser(any());
+    void getUserIdByUsernameWhenUserNotFound() throws Exception {
+        doThrow(new UserNotFoundException()).when(userService).getUserIdByUsername(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getIdUserByUsername")
+                        .get("/api/v1/users/id-by-username")
                         .param("username", "Sergey"))
                 .andExpect(status().isNotFound())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Error: user not found!"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: пользователь не найден!"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Список друзей текущего пользователя.
-    void getAllUsersFriends() throws Exception {
+    void getFriendsOfCurrentUser() throws Exception {
         UserDto userDto1 = UserDto.builder()
                 .id(1L)
                 .name("Sergey")
@@ -320,10 +309,10 @@ class UserControllerTest {
 
         List<UserDto> userDtoList = List.of(userDto1, userDto2);
 
-        when(userService.getAllUsersFriends()).thenReturn(userDtoList);
+        when(userService.getFriendsOfCurrentUser()).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsersFriends"))
+                        .get("/api/v1/users/me/friends"))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].name").value("Sergey"))
@@ -336,11 +325,11 @@ class UserControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Нет друзей -> пустой список.
-    void getAllUsersFriendsWhenNotFriend() throws Exception {
-        when(userService.getAllUsersFriends()).thenReturn(Collections.emptyList());
+    void getFriendsOfCurrentUserWhenNoFriends() throws Exception {
+        when(userService.getFriendsOfCurrentUser()).thenReturn(Collections.emptyList());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsersFriends"))
+                        .get("/api/v1/users/me/friends"))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
     }
@@ -348,7 +337,7 @@ class UserControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Список подписчиков текущего пользователя.
-    void getAllUsersFollowers() throws Exception {
+    void getFollowersOfCurrentUser() throws Exception {
         UserDto userDto1 = UserDto.builder()
                 .id(1L)
                 .name("Sergey")
@@ -363,10 +352,10 @@ class UserControllerTest {
 
         List<UserDto> userDtoList = List.of(userDto1, userDto2);
 
-        when(userService.getAllUsersFollowers()).thenReturn(userDtoList);
+        when(userService.getFollowersOfCurrentUser()).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsersFollowers"))
+                        .get("/api/v1/users/me/followers"))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].name").value("Sergey"))
@@ -379,11 +368,11 @@ class UserControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Нет подписчиков -> пустой список.
-    void getAllUsersFollowersWhenNotFollowers() throws Exception {
-        when(userService.getAllUsersFollowers()).thenReturn(Collections.emptyList());
+    void getFollowersOfCurrentUserWhenNoFollowers() throws Exception {
+        when(userService.getFollowersOfCurrentUser()).thenReturn(Collections.emptyList());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsersFollowers"))
+                        .get("/api/v1/users/me/followers"))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
     }

@@ -18,7 +18,93 @@ tags:
 - name: Chat endpoints
   description: Chat API
 paths:
-  /api/v1/post/update:
+  /api/v1/users/{requesterId}/friend-requests:
+    put:
+      tags:
+      - User endpoints
+      summary: Принятие заявки «добавить в друзья»
+      operationId: acceptFriendRequest
+      parameters:
+      - name: requesterId
+        in: path
+        description: "ID пользователя, отправившего заявку «добавить в друзья»"
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "200":
+          description: Заявка принята
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Пользователь с id = 2 принял заявку в друзья от пользователя
+                с id = 1
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      tags:
+      - User endpoints
+      summary: Отклонение заявки «добавить в друзья»
+      operationId: rejectFriendRequest
+      parameters:
+      - name: requesterId
+        in: path
+        description: "ID пользователя, отправившего заявку «добавить в друзья»"
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Заявка отклонена
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Пользователь с id = 2 отклонил заявку в друзья от пользователя
+                с id = 1
+  /api/v1/posts/{postId}:
+    get:
+      tags:
+      - Post endpoints
+      summary: Получение поста по id
+      operationId: getPost
+      parameters:
+      - name: postId
+        in: path
+        description: ID поста
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Пост получен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostDto'
     put:
       tags:
       - Post endpoints
@@ -26,7 +112,7 @@ paths:
       operationId: updatePost
       parameters:
       - name: postId
-        in: query
+        in: path
         description: ID поста
         required: true
         schema:
@@ -53,115 +139,38 @@ paths:
                 contentType: application/json
       responses:
         "403":
-          description: Forbidden
+          description: Доступ запрещён
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         "404":
-          description: Not found
+          description: Не найдено
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         "400":
-          description: Bad request
+          description: Некорректный запрос
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        "201":
-          description: Post successful changed
+        "200":
+          description: Пост изменён
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PostDto'
-  /api/v1/chat/leave:
-    put:
+    delete:
       tags:
-      - Chat endpoints
-      summary: Отключение от чата
-      operationId: leaveChat
+      - Post endpoints
+      summary: Удаление поста по id
+      operationId: deletePost
       parameters:
-      - name: chatId
-        in: query
-        description: ID чата
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 1
-      responses:
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "202":
-          description: Successful leave from chat
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: User with id = 1 leave to chat with id = 1
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/chat/join:
-    put:
-      tags:
-      - Chat endpoints
-      summary: Присоединение к чату
-      operationId: joinChat
-      parameters:
-      - name: chatId
-        in: query
-        description: ID чата
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 1
-      responses:
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "202":
-          description: Successful join into chat
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: User with id = 1 join to chat with id = 1
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/user/refuseFriendRequest:
-    post:
-      tags:
-      - User endpoints
-      summary: Отклонение запроса <добавить в друзья>
-      operationId: refuseFriendRequest
-      parameters:
-      - name: userIdSendedRequest
-        in: query
-        description: ID пользователя отправившего заявку <добавить в друзья>
+      - name: postId
+        in: path
+        description: ID поста
         required: true
         schema:
           type: integer
@@ -169,58 +178,35 @@ paths:
         example: 1
       responses:
         "200":
-          description: Friend request successful refuse
+          description: Пост удалён
           content:
             '*/*':
               schema:
                 type: string
-              example: User with id = 2 refused friend request to user with id = 1
-        "404":
-          description: Not found
+              example: Пост с id = 1 удалён!
+        "403":
+          description: Доступ запрещён
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/user/refuseFollower:
-    post:
-      tags:
-      - User endpoints
-      summary: Отклонение подписки на человека
-      operationId: refuseFollower
-      parameters:
-      - name: userId
-        in: query
-        description: "ID пользователя, на которого подписан пользователь"
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 2
-      responses:
-        "200":
-          description: Friend successful refuse follower
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: User with id = 1 refused follower to user with id = 2
         "404":
-          description: Not found
+          description: Не найдено
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/user/createFriendRequest:
+  /api/v1/users/{recipientId}/friend-requests:
     post:
       tags:
       - User endpoints
-      summary: Отправка запроса <добавить в друзья>
-      operationId: createFriendRequest
+      summary: Отправка заявки «добавить в друзья» получателю
+      operationId: sendFriendRequest
       parameters:
-      - name: userIdTo
-        in: query
-        description: "ID пользователя, которому отправляем заявку <добавить в друз\
-          ья>"
+      - name: recipientId
+        in: path
+        description: "ID пользователя, которому отправляется заявка «добавить в др\
+          узья»"
         required: true
         schema:
           type: integer
@@ -228,53 +214,69 @@ paths:
         example: 2
       responses:
         "404":
-          description: Not found
+          description: Не найдено
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         "200":
-          description: Friend request successful post
+          description: Заявка отправлена
           content:
             '*/*':
               schema:
                 type: string
-              example: User with id = 1 send friend request to user with id = 2
-  /api/v1/user/acceptFriendRequest:
-    post:
+              example: Пользователь с id = 1 отправил заявку в друзья пользователю
+                с id = 2
+  /api/v1/posts:
+    get:
       tags:
-      - User endpoints
-      summary: Принятие запроса <добавить в друзья>
-      operationId: acceptFriendRequest
+      - Post endpoints
+      summary: Получение всех постов из базы данных (доступно только пользователям
+        с ролью ADMIN)
+      operationId: getAllPosts
       parameters:
-      - name: userIdSendedRequest
+      - name: page
         in: query
-        description: ID пользователя отправившего заявку <добавить в друзья>
+        description: Номер отображаемой страницы (начиная с 0)
         required: true
         schema:
           type: integer
-          format: int64
-        example: 1
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        description: Количество постов на странице
+        required: true
+        schema:
+          type: integer
+          format: int32
+          default: 10
       responses:
-        "200":
-          description: Friend successful accept friend request
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: User with id = 2 accept friend request to user with id = 1
-        "404":
-          description: Not found
+        "403":
+          description: Доступ запрещён
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/post/create:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Все посты получены
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PostDto'
     post:
       tags:
       - Post endpoints
       summary: Создание поста
-      operationId: cretePost
+      operationId: createPost
       requestBody:
         description: "Ввод описания, сообщения и загрузка картинки для создания по\
           ста"
@@ -295,511 +297,29 @@ paths:
                 contentType: application/json
       responses:
         "201":
-          description: Post successful created
+          description: Пост создан
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PostDto'
         "404":
-          description: Not found
+          description: Не найдено
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         "400":
-          description: Bad request
+          description: Некорректный запрос
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/chat/create:
-    post:
+  /api/v1/chats:
+    get:
       tags:
       - Chat endpoints
-      summary: Создание чата
-      operationId: createChat
-      requestBody:
-        description: Ввод id первого и второго пользователей для создания чата между
-          ними
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChatDto'
-            encoding:
-              chatDto:
-                contentType: application/json
-        required: true
-      responses:
-        "201":
-          description: Successful create chat
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: Chat with id = 1 created between user with id = 1 and user
-                with id = 2
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/auth/register:
-    post:
-      tags:
-      - Authentication endpoints
-      summary: Регистрация пользователя
-      operationId: register
-      requestBody:
-        description: "Ввод имени, пароля и электронной почты для регистрации польз\
-          ователя (Имя должно быть уникальным)"
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UserDto'
-            encoding:
-              userDto:
-                contentType: application/json
-        required: true
-      responses:
-        "200":
-          description: Successful registration
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/UserDto'
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/auth/refresh:
-    post:
-      tags:
-      - Authentication endpoints
-      summary: Обновление токена аутентификации и токена обновления
-      operationId: refresh
-      requestBody:
-        description: Обновление токена аутентификации и токена обновления (необходимо
-          ввести текущий refreshToken)
-        content:
-          application/json:
-            schema:
-              type: string
-            example: $2a$12$5lWa/FKZ925t3p.QDvj/oeo38ot7Lna9vhhiCYCOBv8YV0h2uN/5q
-            encoding:
-              refreshToken:
-                contentType: application/json
-        required: true
-      responses:
-        "403":
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "200":
-          description: Successful refresh token
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JwtResponse'
-  /api/v1/auth/login:
-    post:
-      tags:
-      - Authentication endpoints
-      summary: Аутентификация пользователя
-      operationId: login
-      requestBody:
-        description: Ввод имени и пароля пользователя для прохождения аутентификации
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/JwtRequest'
-            encoding:
-              jwtResponse:
-                contentType: application/json
-        required: true
-      responses:
-        "200":
-          description: Successful Auth
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JwtResponse'
-        "400":
-          description: Bad request
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/user/getIdUserByUsername:
-    get:
-      tags:
-      - User endpoints
-      summary: Получение id пользователя по его имени
-      operationId: getIdUser
-      parameters:
-      - name: username
-        in: query
-        description: "Имя пользователя, по которому ищется userId"
-        required: true
-        schema:
-          type: string
-        example: Sergey
-      responses:
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "200":
-          description: Successful get id user
-          content:
-            '*/*':
-              schema:
-                type: string
-  /api/v1/user/getAllUsers:
-    get:
-      tags:
-      - User endpoints
-      summary: Получение всех пользователей из базы данных (Доступен только авторизованным
+      summary: Получение всех существующих чатов между пользователями (доступно только
         пользователям с ролью ADMIN)
-      operationId: getAllUsers
-      parameters:
-      - name: page
-        in: query
-        description: Номер отображаемой страницы (начиная с 0)
-        required: true
-        schema:
-          type: integer
-          format: int32
-          default: 0
-      - name: size
-        in: query
-        description: Количество пользователей на странице
-        required: true
-        schema:
-          type: integer
-          format: int32
-          default: 10
-      responses:
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "200":
-          description: Successful get all users from BD
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/UserDto'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/user/getAllUsersFriends:
-    get:
-      tags:
-      - User endpoints
-      summary: Получение всех друзей пользователя
-      operationId: getAllUsersFriends
-      responses:
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "200":
-          description: Successful get all friends user
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/UserDto'
-  /api/v1/user/getAllUsersFollowers:
-    get:
-      tags:
-      - User endpoints
-      summary: Получение всех фолловеров пользователя
-      operationId: getAllUsersFollowers
-      responses:
-        "200":
-          description: Successful get all followers user
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/UserDto'
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/post/get:
-    get:
-      tags:
-      - Post endpoints
-      summary: Получение поста по id
-      operationId: getPost
-      parameters:
-      - name: postId
-        in: query
-        description: ID поста
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 1
-      responses:
-        "200":
-          description: Post successful get
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PostDto'
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/post/getFeedUser:
-    get:
-      tags:
-      - Post endpoints
-      summary: Получение постов (ленты активности) от пользователей на которых подписан
-        пользователь
-      operationId: getFeedUser
-      parameters:
-      - name: page
-        in: query
-        description: Номер отображаемой страницы ленты активности (начинается с 0)
-        required: true
-        schema:
-          type: integer
-          format: int32
-          default: 0
-        example: 0
-      - name: size
-        in: query
-        description: Размер отображаемой страницы ленты активности (начинается с 0)
-        required: true
-        schema:
-          type: integer
-          format: int32
-          default: 2
-        example: 2
-      - name: isSortAsDesk
-        in: query
-        description: "Сортировка по времени публикации постов (true - по убыванию\
-          , false - по возрастанию)"
-        required: true
-        schema:
-          type: boolean
-          default: true
-        example: true
-      responses:
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "200":
-          description: 'Successful get last posts followers '
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/PostDto'
-  /api/v1/post/getAllPosts:
-    get:
-      tags:
-      - Post endpoints
-      summary: Получение всех постов из базы данных (Доступен только авторизованным
-        пользователям с ролью ADMIN)
-      operationId: getAllPosts
-      parameters:
-      - name: page
-        in: query
-        description: Номер отображаемой страницы (начиная с 0)
-        required: true
-        schema:
-          type: integer
-          format: int32
-          default: 0
-      - name: size
-        in: query
-        description: Количество постов на странице
-        required: true
-        schema:
-          type: integer
-          format: int32
-          default: 10
-      responses:
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "200":
-          description: Successful get all posts from BD
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/PostDto'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/chat/lastMessage:
-    get:
-      tags:
-      - Chat endpoints
-      summary: Получение последнего сообщения в чате по id чата
-      operationId: getLastMessageFromChat
-      parameters:
-      - name: chatId
-        in: query
-        description: ID чата
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 1
-      responses:
-        "200":
-          description: Successful get last message at chat
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: "Last message at the chat: ***"
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/chat/get:
-    get:
-      tags:
-      - Chat endpoints
-      summary: Получение чата по id
-      operationId: getChat
-      parameters:
-      - name: chatId
-        in: query
-        description: ID чата
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 1
-      responses:
-        "200":
-          description: Successful get chat
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ChatDto'
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/chat/getAllMessagesInChat:
-    get:
-      tags:
-      - Chat endpoints
-      summary: Получение истории сообщений в чате между пользователями
-      operationId: getAllMessagesInChat
-      parameters:
-      - name: chatId
-        in: query
-        description: ID чата
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 1
-      responses:
-        "200":
-          description: Successful get all messages in chat
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/MessageDto'
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/chat/getAllChats:
-    get:
-      tags:
-      - Chat endpoints
-      summary: Получение всех существующих чатов между пользователями (Доступен только
-        авторизованным пользователям с ролью ADMIN)
       operationId: getAllChats
       parameters:
       - name: page
@@ -819,99 +339,77 @@ paths:
           format: int32
           default: 10
       responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         "404":
-          description: Not found
+          description: Не найдено
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         "200":
-          description: Successful get all chats from BD
+          description: Все чаты получены
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/ChatDto'
-        "403":
-          description: Not forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/user/deleteFriend:
-    delete:
-      tags:
-      - User endpoints
-      summary: Удаление пользователя из друзей
-      operationId: deleteFriend
-      parameters:
-      - name: userIdDeleted
-        in: query
-        description: "ID пользователя, которого хотят удалить из друзей"
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 2
-      responses:
-        "200":
-          description: Friend  successful delete friend
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: User with id = 1 delete friend with id = 2
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/post/delete:
-    delete:
-      tags:
-      - Post endpoints
-      summary: Удаление поста по id
-      operationId: deletePost
-      parameters:
-      - name: postId
-        in: query
-        description: ID поста
-        required: true
-        schema:
-          type: integer
-          format: int64
-        example: 1
-      responses:
-        "200":
-          description: Post successful deleted
-          content:
-            '*/*':
-              schema:
-                type: string
-              example: Post with id = 1 deleted!
-        "403":
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        "404":
-          description: Not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /api/v1/chat/delete:
-    delete:
+    post:
       tags:
       - Chat endpoints
-      summary: Удаление чата по id
-      operationId: deleteChat
+      summary: Создание чата
+      operationId: createChat
+      requestBody:
+        description: Ввод id первого и второго пользователей для создания чата между
+          ними
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatDto'
+            encoding:
+              chatDto:
+                contentType: application/json
+        required: true
+      responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "201":
+          description: Чат создан
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Чат с id = 1 создан между пользователями с id = 1 и 2
+        "400":
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/chats/{chatId}/members:
+    post:
+      tags:
+      - Chat endpoints
+      summary: Присоединение текущего пользователя к чату
+      operationId: joinChat
       parameters:
       - name: chatId
-        in: query
+        in: path
         description: ID чата
         required: true
         schema:
@@ -919,6 +417,114 @@ paths:
           format: int64
         example: 1
       responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "400":
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Пользователь присоединился к чату
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Пользователь с id = 1 присоединился к чату с id = 1
+    delete:
+      tags:
+      - Chat endpoints
+      summary: Выход текущего пользователя из чата
+      operationId: leaveChat
+      parameters:
+      - name: chatId
+        in: path
+        description: ID чата
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Пользователь покинул чат
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Пользователь с id = 1 покинул чат с id = 1
+  /api/v1/auth/register:
+    post:
+      tags:
+      - Authentication endpoints
+      summary: Регистрация пользователя
+      operationId: register
+      requestBody:
+        description: "Ввод имени, пароля и электронной почты для регистрации польз\
+          ователя (Имя должно быть уникальным)"
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserDto'
+            encoding:
+              userDto:
+                contentType: application/json
+        required: true
+      responses:
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Successful registration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDto'
+  /api/v1/auth/refresh:
+    post:
+      tags:
+      - Authentication endpoints
+      summary: Обновление токена аутентификации и токена обновления
+      operationId: refresh
+      requestBody:
+        description: Обновление токена аутентификации и токена обновления (необходимо
+          ввести текущий refreshToken)
+        content:
+          application/json:
+            schema:
+              type: string
+            example: $2a$12$5lWa/FKZ925t3p.QDvj/oeo38ot7Lna9vhhiCYCOBv8YV0h2uN/5q
+            encoding:
+              refreshToken:
+                contentType: application/json
+        required: true
+      responses:
         "404":
           description: Not found
           content:
@@ -926,20 +532,421 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         "200":
-          description: Successful delete chat
+          description: Successful refresh token
           content:
-            '*/*':
+            application/json:
               schema:
-                type: string
-              example: Chat with id = 1 deleted!
+                $ref: '#/components/schemas/JwtResponse'
         "403":
-          description: Not forbidden
+          description: Forbidden
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/auth/login:
+    post:
+      tags:
+      - Authentication endpoints
+      summary: Аутентификация пользователя
+      operationId: login
+      requestBody:
+        description: Ввод имени и пароля пользователя для прохождения аутентификации
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JwtRequest'
+            encoding:
+              jwtResponse:
+                contentType: application/json
+        required: true
+      responses:
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Successful Auth
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JwtResponse'
+  /api/v1/users:
+    get:
+      tags:
+      - User endpoints
+      summary: Получение всех пользователей из базы данных (доступно только пользователям
+        с ролью ADMIN)
+      operationId: getAllUsers
+      parameters:
+      - name: page
+        in: query
+        description: Номер отображаемой страницы (начиная с 0)
+        required: true
+        schema:
+          type: integer
+          format: int32
+          default: 0
+      - name: size
+        in: query
+        description: Количество пользователей на странице
+        required: true
+        schema:
+          type: integer
+          format: int32
+          default: 10
+      responses:
+        "200":
+          description: Все пользователи получены
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDto'
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/users/me/friends:
+    get:
+      tags:
+      - User endpoints
+      summary: Получение всех друзей текущего пользователя
+      operationId: getFriendsOfCurrentUser
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Друзья получены
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDto'
+  /api/v1/users/me/followers:
+    get:
+      tags:
+      - User endpoints
+      summary: Получение всех подписчиков текущего пользователя
+      operationId: getFollowersOfCurrentUser
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Подписчики получены
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserDto'
+  /api/v1/users/id-by-username:
+    get:
+      tags:
+      - User endpoints
+      summary: Получение id пользователя по его имени
+      operationId: getUserIdByUsername
+      parameters:
+      - name: username
+        in: query
+        description: "Имя пользователя, по которому ищется id"
+        required: true
+        schema:
+          type: string
+        example: Sergey
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Id получен
+          content:
+            '*/*':
+              schema:
+                type: integer
+                format: int64
+              example: 1
+  /api/v1/posts/feed:
+    get:
+      tags:
+      - Post endpoints
+      summary: "Получение ленты активности: собственные посты + посты пользователе\
+        й, на которых подписан текущий пользователь"
+      operationId: getFeed
+      parameters:
+      - name: page
+        in: query
+        description: Номер отображаемой страницы ленты активности (начинается с 0)
+        required: true
+        schema:
+          type: integer
+          format: int32
+          default: 0
+        example: 0
+      - name: size
+        in: query
+        description: Размер отображаемой страницы ленты активности
+        required: true
+        schema:
+          type: integer
+          format: int32
+          default: 2
+        example: 2
+      - name: isSortAsDesc
+        in: query
+        description: "Сортировка по времени создания постов (true - по убыванию, false\
+          \ - по возрастанию)"
+        required: true
+        schema:
+          type: boolean
+          default: true
+        example: true
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Лента получена
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PostDto'
+  /api/v1/chats/{chatId}:
+    get:
+      tags:
+      - Chat endpoints
+      summary: Получение чата по id
+      operationId: getChat
+      parameters:
+      - name: chatId
+        in: path
+        description: ID чата
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Чат получен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatDto'
+    delete:
+      tags:
+      - Chat endpoints
+      summary: Удаление чата по id
+      operationId: deleteChat
+      parameters:
+      - name: chatId
+        in: path
+        description: ID чата
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Чат удалён
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Чат с id = 1 удалён!
+  /api/v1/chats/{chatId}/messages:
+    get:
+      tags:
+      - Chat endpoints
+      summary: Получение истории сообщений в чате между пользователями
+      operationId: getAllMessagesInChat
+      parameters:
+      - name: chatId
+        in: path
+        description: ID чата
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: История сообщений получена
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MessageDto'
+  /api/v1/chats/{chatId}/last-message:
+    get:
+      tags:
+      - Chat endpoints
+      summary: Получение последнего сообщения в чате по id чата
+      operationId: getLastMessageFromChat
+      parameters:
+      - name: chatId
+        in: path
+        description: ID чата
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 1
+      responses:
+        "403":
+          description: Доступ запрещён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Последнее сообщение получено
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: "Последнее сообщение в чате: ***"
+  /api/v1/users/{friendId}/friends:
+    delete:
+      tags:
+      - User endpoints
+      summary: Удаление пользователя из друзей
+      operationId: deleteFriend
+      parameters:
+      - name: friendId
+        in: path
+        description: "ID пользователя, которого удаляют из друзей"
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 2
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Друг удалён
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Пользователь с id = 1 удалил из друзей пользователя с id =
+                2
+  /api/v1/users/me/following/{userId}:
+    delete:
+      tags:
+      - User endpoints
+      summary: Отписка текущего пользователя от указанного
+      operationId: unfollowUser
+      parameters:
+      - name: userId
+        in: path
+        description: "ID пользователя, от которого отписывается текущий пользовате\
+          ль"
+        required: true
+        schema:
+          type: integer
+          format: int64
+        example: 2
+      responses:
+        "404":
+          description: Не найдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        "200":
+          description: Отписка выполнена
+          content:
+            '*/*':
+              schema:
+                type: string
+              example: Пользователь с id = 1 отписался от пользователя с id = 2
 components:
   schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        messageError:
+          type: string
+          description: Возвращаемая ошибка
+          example: Error
+      description: Возвращаемая ошибка
     PostDto:
       required:
       - description
@@ -967,7 +974,8 @@ components:
           example: http://localhost:9000/images/325c0226-8acb-41ad-a214-40ff773b35bc%3A%20%3C2024-01-11T16%3A35%3A05.852513900%3E%20image_name.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=minioadmin%2F20240111%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20240111T133505Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=ccdb4e6f980e323932d98dc5ae6ab6ba04925f7fb5fe113afa76b64df71bd92d
         imageName:
           type: string
-          description: Название загруженной картинки
+          description: Внутреннее имя объекта картинки в хранилище (сервер использует
+            его для генерации imageLink)
           readOnly: true
           example: "325c0226-8acb-41ad-a214-40ff773b35bc: <2024-01-11T16:35:05.852513900>\
             \ image_name.jpeg"
@@ -988,14 +996,6 @@ components:
             тличает повторы доставки от новых постов"
           example: 7fa3c6f2-8dee-4eff-aa0b-48e4f4a4c0ef
       description: PostDto request/response
-    ErrorResponse:
-      type: object
-      properties:
-        messageError:
-          type: string
-          description: Возвращаемая ошибка
-          example: Error
-      description: Возвращаемая ошибка
     ChatDto:
       required:
       - firstUserId
@@ -1016,9 +1016,9 @@ components:
           example: 2024-01-12 13:56
         lastMessage:
           type: string
-          description: Последенее сообщение в чате
+          description: Последнее сообщение в чате
           readOnly: true
-          example: Последенее сообщение в чате
+          example: Последнее сообщение в чате
         firstUserId:
           type: integer
           description: Id первого пользователя в чате

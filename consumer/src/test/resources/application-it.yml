@@ -13,6 +13,17 @@ spring:
       security:
         protocol: PLAINTEXT
 
+  # JavaMailSender в тестах замокан (@MockBean в KafkaListenerServiceTest),
+  # а health-indicator почты не дружит с моком (Map-инъекция пустая) и
+  # реального SMTP в тестах нет — отключаем.
+  mail:
+    test-connection: false
+
+management:
+  health:
+    mail:
+      enabled: false
+
 sma:
   kafka:
     listener:

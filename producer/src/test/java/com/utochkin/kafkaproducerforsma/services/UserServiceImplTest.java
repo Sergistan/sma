@@ -124,7 +124,7 @@ class UserServiceImplTest {
 
     @Test
     // Отправка заявки в друзья: автор становится подписчиком.
-    void createFriendRequest() {
+    void sendFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -163,12 +163,12 @@ class UserServiceImplTest {
         Assertions.assertTrue(user2.getFollowers().contains(user1));
         Assertions.assertTrue(user2.getFriendRequests().contains(user1));
 
-        Assertions.assertEquals(user1.getId(), userService.createFriendRequest(user2.getId()));
+        Assertions.assertEquals(user1.getId(), userService.sendFriendRequest(user2.getId()));
     }
 
     @Test
     // Заявка самому себе -> BadInputData.
-    void createFriendRequestYourself() {
+    void sendFriendRequestYourself() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -185,12 +185,12 @@ class UserServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
         doReturn(Optional.of(user1)).when(userRepository).findByName(user1.getName());
 
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.createFriendRequest(user1.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user1.getId()));
     }
 
     @Test
     // Заявка существующему другу -> BadInputData.
-    void createFriendRequestWhenAlreadyFriend() {
+    void sendFriendRequestWhenAlreadyFriend() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -224,7 +224,7 @@ class UserServiceImplTest {
 
         doReturn(Optional.of(user2)).when(userRepository).findById(user2.getId());
 
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.createFriendRequest(user2.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user2.getId()));
     }
 
     @Test
@@ -291,7 +291,7 @@ class UserServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
 
         when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.createFriendRequest(user2.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user2.getId()));
     }
 
     @Test
@@ -329,12 +329,12 @@ class UserServiceImplTest {
         when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
         when(userRepository.findById(user1.getId())).thenReturn(Optional.of(user1));
 
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.createFriendRequest(user1.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user1.getId()));
     }
 
     @Test
     // Отклонение заявки: заявитель остаётся подписчиком.
-    void refuseFriendRequest() {
+    void rejectFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -371,7 +371,7 @@ class UserServiceImplTest {
 
         Assertions.assertFalse(user1.getFriends().contains(user2));
 
-        Assertions.assertEquals(user2.getId(), userService.refuseFriendRequest(user1.getId()));
+        Assertions.assertEquals(user2.getId(), userService.rejectFriendRequest(user1.getId()));
         Assertions.assertFalse(user1.getFriends().contains(user2));
         Assertions.assertFalse(user2.getFriends().contains(user1));
         Assertions.assertFalse(user1.getFollowers().contains(user2));
@@ -380,7 +380,7 @@ class UserServiceImplTest {
 
     @Test
     // Отклонение своей заявки -> BadInputData.
-    void refuseFriendRequestYourself() {
+    void rejectFriendRequestYourself() {
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
@@ -397,12 +397,12 @@ class UserServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
 
         when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.refuseFriendRequest(user2.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.rejectFriendRequest(user2.getId()));
     }
 
     @Test
     // Уже друзья -> BadInputData.
-    void refuseFriendRequestAlreadyFriend() {
+    void rejectFriendRequestAlreadyFriend() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -435,12 +435,12 @@ class UserServiceImplTest {
         when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
         when(userRepository.findById(user1.getId())).thenReturn(Optional.of(user1));
 
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.refuseFriendRequest(user1.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.rejectFriendRequest(user1.getId()));
     }
 
     @Test
     // Отписка подписчика.
-    void refuseFollower() {
+    void unfollowUser() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -477,7 +477,7 @@ class UserServiceImplTest {
 
         Assertions.assertTrue(user1.getFollowers().contains(user2));
 
-        Assertions.assertEquals(user1.getId(), userService.refuseFollower(user2.getId()));
+        Assertions.assertEquals(user1.getId(), userService.unfollowUser(user2.getId()));
         Assertions.assertTrue(user1.getFriends().contains(user2));
         Assertions.assertTrue(user2.getFriends().contains(user1));
         Assertions.assertTrue(user1.getFollowers().contains(user2));
@@ -486,7 +486,7 @@ class UserServiceImplTest {
 
     @Test
     // Отписка самого себя -> BadInputData.
-    void refuseFollowerYourself() {
+    void unfollowUserYourself() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -503,12 +503,12 @@ class UserServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
 
         when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.refuseFollower(user1.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.unfollowUser(user1.getId()));
     }
 
     @Test
     // Нет такого подписчика -> BadInputData.
-    void refuseFollowerDonNotHaveFollower() {
+    void unfollowUserDonNotHaveFollower() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -541,7 +541,7 @@ class UserServiceImplTest {
         when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
         when(userRepository.findById(user2.getId())).thenReturn(Optional.of(user2));
 
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.refuseFollower(user2.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.unfollowUser(user2.getId()));
     }
 
     @Test
@@ -690,7 +690,7 @@ class UserServiceImplTest {
         when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
         when(userRepository.findById(user2.getId())).thenReturn(Optional.of(user2));
 
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.refuseFollower(user2.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.unfollowUser(user2.getId()));
     }
 
     @Test
@@ -797,7 +797,7 @@ class UserServiceImplTest {
 
     @Test
     // Id пользователя по имени.
-    void getIdUser() {
+    void getUserIdByUsername() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -807,19 +807,19 @@ class UserServiceImplTest {
                 .build();
 
         when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
-        Assertions.assertEquals(user1.getId(), userService.getIdUser(user1.getName()));
+        Assertions.assertEquals(user1.getId(), userService.getUserIdByUsername(user1.getName()));
     }
 
     @Test
     // Неизвестное имя -> UserNotFound.
     void notGetIdUser() {
         doThrow(UserNotFoundException.class).when(userRepository).findByName(Mockito.anyString());
-        Assertions.assertThrows(UserNotFoundException.class, () -> userService.getIdUser(Mockito.anyString()));
+        Assertions.assertThrows(UserNotFoundException.class, () -> userService.getUserIdByUsername(Mockito.anyString()));
     }
 
     @Test
     // Список друзей.
-    void getAllUsersFriends() {
+    void getFriendsOfCurrentUser() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -878,7 +878,7 @@ class UserServiceImplTest {
 
         when(userMapper.toListDto(user1.getFriends().stream().toList())).thenReturn(List.of(userDto2, userDto3));
 
-        Assertions.assertEquals(List.of(userDto2, userDto3), userService.getAllUsersFriends());
+        Assertions.assertEquals(List.of(userDto2, userDto3), userService.getFriendsOfCurrentUser());
     }
 
     @Test
@@ -901,12 +901,12 @@ class UserServiceImplTest {
 
         when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
 
-        Assertions.assertEquals(Collections.emptyList(), userService.getAllUsersFriends());
+        Assertions.assertEquals(Collections.emptyList(), userService.getFriendsOfCurrentUser());
     }
 
     @Test
     // Список подписчиков.
-    void getAllUsersFollowers() {
+    void getFollowersOfCurrentUser() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -965,7 +965,7 @@ class UserServiceImplTest {
 
         when(userMapper.toListDto(user1.getFollowers().stream().toList())).thenReturn(List.of(userDto2, userDto3));
 
-        Assertions.assertEquals(List.of(userDto2, userDto3), userService.getAllUsersFollowers());
+        Assertions.assertEquals(List.of(userDto2, userDto3), userService.getFollowersOfCurrentUser());
     }
 
     @Test
@@ -988,6 +988,6 @@ class UserServiceImplTest {
 
         when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
 
-        Assertions.assertEquals(Collections.emptyList(), userService.getAllUsersFollowers());
+        Assertions.assertEquals(Collections.emptyList(), userService.getFollowersOfCurrentUser());
     }
 }

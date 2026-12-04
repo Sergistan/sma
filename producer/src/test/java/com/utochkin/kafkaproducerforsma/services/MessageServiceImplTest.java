@@ -100,7 +100,7 @@ class MessageServiceImplTest {
         chat.setMessages(List.of(message));
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
 
         Assertions.assertTrue(chatDto.getUsers().contains(user1));
 
@@ -156,7 +156,7 @@ class MessageServiceImplTest {
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
 
         Assertions.assertFalse(chatDto.getUsers().contains(user1));
 
@@ -167,7 +167,7 @@ class MessageServiceImplTest {
 
     // Автор удаляет своё сообщение.
     @Test
-    void deleteById() {
+    void deleteMessage() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -208,20 +208,20 @@ class MessageServiceImplTest {
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
         when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
         when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
         when(messageRepository.getLastMessageFromChat(1L)).thenReturn("Last msg");
 
         Assertions.assertEquals(new MessageDeleteIdRequest(1L, 1L, true),
-                messageService.deleteById(messageDeleteIdRequest, "Sergey"));
+                messageService.deleteMessage(messageDeleteIdRequest, "Sergey"));
         verify(messageRepository, times(1)).delete(message);
         verify(chatRepository, times(1)).save(chat);
     }
 
     // Чужое сообщение удалить нельзя, даже будучи участником чата.
     @Test
-    void deleteByIdAnotherUsersMessage() {
+    void deleteMessageAnotherUsersMessage() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -262,17 +262,17 @@ class MessageServiceImplTest {
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
         when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
 
         Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.deleteById(messageDeleteIdRequest, "Sergey"));
+                () -> messageService.deleteMessage(messageDeleteIdRequest, "Sergey"));
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
     // Удаление несуществующего сообщения -> 404.
     @Test
-    void deleteByIdMessageNotFound() {
+    void deleteMessageNotFound() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -305,17 +305,17 @@ class MessageServiceImplTest {
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
         when(messageRepository.findById(1L)).thenReturn(Optional.empty());
 
         Assertions.assertThrows(MessageNotFoundException.class,
-                () -> messageService.deleteById(messageDeleteIdRequest, "Sergey"));
+                () -> messageService.deleteMessage(messageDeleteIdRequest, "Sergey"));
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
     // Автор редактирует своё сообщение.
     @Test
-    void update() {
+    void updateMessage() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -366,7 +366,7 @@ class MessageServiceImplTest {
         chat.setMessages(List.of(message));
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
 
         Assertions.assertTrue(chatDto.getUsers().contains(user1));
 
@@ -384,7 +384,7 @@ class MessageServiceImplTest {
         updateMessageDto.setSenderName(updateMessageDto.getSenderName());
 
         Assertions.assertEquals(new UpdateMessageDto(1L, chat.getId(), "Updated text", user1.getName(), true),
-                messageService.update(updateMessageDto, "Sergey"));
+                messageService.updateMessage(updateMessageDto, "Sergey"));
         verify(messageRepository, times(1)).save(updateMessage);
     }
 
@@ -428,11 +428,11 @@ class MessageServiceImplTest {
         UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, chat.getId(), "Updated text", user2.getName(), false);
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
         when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
 
         Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.update(updateMessageDto, "Sergey"));
+                () -> messageService.updateMessage(updateMessageDto, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
     }
 
@@ -476,12 +476,12 @@ class MessageServiceImplTest {
         UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, chat.getId(), "Updated text", user2.getName(), false);
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdFromMessageDto(1L)).thenReturn(chatDto);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
 
         Assertions.assertFalse(chatDto.getUsers().contains(user1));
 
         Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.update(updateMessageDto, "Sergey"));
+                () -> messageService.updateMessage(updateMessageDto, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
     }
 

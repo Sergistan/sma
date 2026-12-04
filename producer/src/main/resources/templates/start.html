@@ -19,7 +19,7 @@
     <div id="chatBlock">
         <label>ChatId: </label><input type="text" id="chat_id"/><br/><br/>
         <label>User Name: </label><input type="text" id="user"/><br/><br/>
-        <label>Message: </label><label for="message"></label><textarea id="message"></textarea></textarea><br/><br/>
+        <label>Message: </label><label for="message"></label><textarea id="message"></textarea><br/><br/>
         <button id="sendMessage" type="submit">Send</button>
         <br/>
         <br/>
@@ -28,7 +28,7 @@
         <br/>
         <button id="updateMessage" type="submit">Update Message</button>
         <label>Update message id: </label><input type="text" id="updateMessageId"/><br/><br/>
-        <label>Update message: </label><label for="message"></label><textarea id="update_message"></textarea></textarea>
+        <label>Update message: </label><label for="message"></label><textarea id="update_message"></textarea>
         <br/><br/>
         <p id="chatResponse"></p>
     </div>
@@ -114,7 +114,7 @@
         if (message === "") {
             console.log("Message not be null");
         } else {
-            stompClient.send("/app/add/" + chatId, {}, JSON.stringify({'chatId': chatId, 'text': message}));
+            stompClient.send("/app/chats/" + chatId + "/messages", {}, JSON.stringify({'chatId': chatId, 'text': message}));
         }
         document.getElementById('message').value = "";
     }
@@ -128,7 +128,7 @@
             let arr = Array.of(el);
             if (arr.find((element) => element.innerHTML.includes(" (ID message: " + deleteMessageId + "): "))) {
                 el.remove();
-                stompClient.send("/app/delete/" + chatId, {}, JSON.stringify({
+                stompClient.send("/app/chats/" + chatId + "/messages/delete", {}, JSON.stringify({
                     'idMessage': deleteMessageId,
                     'idChat' : chatId
                 }));
@@ -154,7 +154,7 @@
                 const currentDate = new Date();
                 const formattedDate = formatDate(currentDate, "YYYY-MM-DD hh:mm");
                 el.innerHTML = " (ID message: " + updateMessageId + "): " + user + " (" + formattedDate + "): " + updateMessage;
-                stompClient.send("/app/update/" + chatId, {}, JSON.stringify({
+                stompClient.send("/app/chats/" + chatId + "/messages/update", {}, JSON.stringify({
                     'id': updateMessageId,
                     'updatedText': updateMessage,
                     'chatId' : chatId

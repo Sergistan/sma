@@ -1,7 +1,6 @@
 package com.utochkin.common.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
@@ -17,6 +16,13 @@ import java.time.LocalDateTime;
  * Общий контракт события «пост создан/обновлён» между producer и consumer.
  * Живёт в модуле common, чтобы обе стороны использовали один и тот же класс
  * и десериализация в Kafka не зависела от совпадения пакетов.
+ *
+ * Поля id/imageLink/imageName/createdAt/authorName без @JsonProperty(READ_ONLY):
+ * «только для чтения» раньше вырезало их при ДЕсериализации в consumer'е —
+ * Kafka-событие теряло ссылку на картинку и дату, и письмо приходило без них.
+ * Вместо Jackson-запрета серверные поля контролируются на стороне producer'а:
+ * id игнорируется PostMapper.toEntity, imageName/createdAt перезаписываются
+ * сервисом, imageLink/authorName/eventId назначает только сервер.
  */
 @Data
 @AllArgsConstructor
@@ -26,7 +32,6 @@ import java.time.LocalDateTime;
 public class PostDto implements Serializable {
 
     @Schema(description = "Id поста", example = "1", type = "integer", accessMode = Schema.AccessMode.READ_ONLY)
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private Long id;
 
     @Schema(description = "Описание поста", example = "Description", type = "string")
@@ -45,24 +50,23 @@ public class PostDto implements Serializable {
             type = "string",requiredMode = Schema.RequiredMode.NOT_REQUIRED, accessMode = Schema.AccessMode.READ_ONLY)
     @Length(max = 512,
             message = "ImageLink length must be smaller than 512 symbols.")
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private String imageLink;
 
-    @Schema(description = "Название загруженной картинки", example = "325c0226-8acb-41ad-a214-40ff773b35bc: <2024-01-11T16:35:05.852513900> image_name.jpeg",
+    // Внутренний транспорт: имя объекта в MinIO, по которому сервер генерирует
+    // imageLink. Клиенту для отображения картинки достаточно imageLink.
+    @Schema(description = "Внутреннее имя объекта картинки в хранилище (сервер использует его для генерации imageLink)",
+            example = "325c0226-8acb-41ad-a214-40ff773b35bc: <2024-01-11T16:35:05.852513900> image_name.jpeg",
             type = "string", requiredMode = Schema.RequiredMode.NOT_REQUIRED, accessMode = Schema.AccessMode.READ_ONLY)
     @Length(max = 255,
             message = "ImageName length must be smaller than 255 symbols.")
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private String imageName;
 
     @Schema(description = "Дата и время создания(изменения) поста", example = "2024-01-12 13:56", type = "string", pattern = "yyyy-MM-dd HH:mm", accessMode = Schema.AccessMode.READ_ONLY)
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
     private LocalDateTime createdAt;
 
     @Schema(description = "Имя автора поста", example = "Sergey", type = "string", accessMode = Schema.AccessMode.READ_ONLY)
     @Length(max = 255, message = "authorName length must be smaller than 255 symbols.")
-    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private String authorName;
 
     @Schema(description = "Идентификатор события (UUID из outbox): по нему consumer отличает повторы доставки от новых постов", example = "7fa3c6f2-8dee-4eff-aa0b-48e4f4a4c0ef", type = "string", requiredMode = Schema.RequiredMode.NOT_REQUIRED)

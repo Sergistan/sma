@@ -49,7 +49,7 @@ public class KafkaOutboxRelay {
         for (OutboxMessage message : batch) {
             send(message);
         }
-        // Домохозяйство: физически удаляем давно отправленные записи.
+        // Уборка (housekeeping): физически удаляем давно отправленные записи.
         int removed = outboxMessageRepository.deleteSentOlderThanWeek();
         if (removed > 0) {
             log.info("Outbox housekeeping: removed {} sent records older than a week", removed);

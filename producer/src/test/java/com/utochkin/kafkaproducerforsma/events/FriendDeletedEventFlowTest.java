@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -49,7 +48,7 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
 
         // Ilya отправляет заявку Sergey.
         authenticateAs(NAME_2);
-        userService.createFriendRequest(id1);
+        userService.sendFriendRequest(id1);
 
         // Sergey принимает заявку — теперь они друзья.
         authenticateAs(NAME_1);
@@ -76,7 +75,7 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
         Long id2 = userService.createUser(userDto(NAME_2)).getId();
 
         authenticateAs(NAME_2);
-        userService.createFriendRequest(id1);
+        userService.sendFriendRequest(id1);
         authenticateAs(NAME_1);
         userService.acceptFriendRequest(id2);
 

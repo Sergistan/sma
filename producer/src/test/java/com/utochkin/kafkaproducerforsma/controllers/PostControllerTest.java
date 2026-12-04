@@ -70,7 +70,7 @@ class PostControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Создание поста с картинкой (multipart).
-    void cretePost() throws Exception {
+    void createPost() throws Exception {
         PostDto postDto = PostDto.builder()
                 .description("New description")
                 .message("New message")
@@ -93,7 +93,7 @@ class PostControllerTest {
         when(postService.createPost(any(), any())).thenReturn(savedPostDto);
 
         mvc.perform(MockMvcRequestBuilders
-                        .multipart("/api/v1/post/create")
+                        .multipart("/api/v1/posts")
                         .file(file)
                         .file(postDtoFile))
                 .andExpect(status().isCreated())
@@ -109,7 +109,7 @@ class PostControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Сбой загрузки картинки -> 400.
-    void cretePostBadInputDataException() throws Exception {
+    void createPostBadInputDataException() throws Exception {
         PostDto postDto = PostDto.builder()
                 .description("New description")
                 .message("New message")
@@ -119,14 +119,14 @@ class PostControllerTest {
 
         MockMultipartFile postDtoFile = new MockMultipartFile("postDto", "", "application/json", asJsonString(postDto).getBytes(StandardCharsets.UTF_8));
 
-        doThrow(new BadInputDataException("Incorrect input file")).when(postService).createPost(any(), any());
+        doThrow(new BadInputDataException("Некорректный файл картинки")).when(postService).createPost(any(), any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .multipart("/api/v1/post/create")
+                        .multipart("/api/v1/posts")
                         .file(file)
                         .file(postDtoFile))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Incorrect input file"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Некорректный файл картинки"));
     }
 
     @Test
@@ -146,8 +146,7 @@ class PostControllerTest {
         when(postService.getPost(savedPostDto.getId())).thenReturn(savedPostDto);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/post/get")
-                        .param("postId", String.valueOf(savedPostDto.getId())))
+                        .get("/api/v1/posts/" + savedPostDto.getId()))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.description").value("New description"))
@@ -165,10 +164,9 @@ class PostControllerTest {
         doThrow(new PostNotFoundException()).when(postService).getPost(1L);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/post/get")
-                        .param("postId", String.valueOf(1L)))
+                        .get("/api/v1/posts/1"))
                 .andExpect(status().isNotFound())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Error: post not found!"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: пост не найден!"));
     }
 
     @Test
@@ -204,7 +202,7 @@ class PostControllerTest {
 
         when(postService.updatePost(any(), any(), any())).thenReturn(updatePostDto);
 
-        MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart("/api/v1/post/update");
+        MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart("/api/v1/posts/" + postDto.getId());
         builder.with(request -> {
             request.setMethod("PUT");
             return request;
@@ -212,8 +210,7 @@ class PostControllerTest {
 
         mvc.perform(builder
                         .file(file)
-                        .file(postDtoFile)
-                        .param("postId", String.valueOf(postDto.getId())))
+                        .file(postDtoFile))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.description").value("Update description"))
@@ -245,9 +242,9 @@ class PostControllerTest {
 
         MockMultipartFile postDtoFile = new MockMultipartFile("postDto", "", "application/json", asJsonString(requestParamPostDto).getBytes(StandardCharsets.UTF_8));
 
-        doThrow(new BadInputDataException("Incorrect input file")).when(postService).updatePost(any(), any(), any());
+        doThrow(new BadInputDataException("Некорректный файл картинки")).when(postService).updatePost(any(), any(), any());
 
-        MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart("/api/v1/post/update");
+        MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart("/api/v1/posts/" + postDto.getId());
         builder.with(request -> {
             request.setMethod("PUT");
             return request;
@@ -255,10 +252,9 @@ class PostControllerTest {
 
         mvc.perform(builder
                         .file(file)
-                        .file(postDtoFile)
-                        .param("postId", String.valueOf(postDto.getId())))
+                        .file(postDtoFile))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Incorrect input file"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Некорректный файл картинки"));
     }
 
     @Test
@@ -282,9 +278,9 @@ class PostControllerTest {
 
         MockMultipartFile postDtoFile = new MockMultipartFile("postDto", "", "application/json", asJsonString(requestParamPostDto).getBytes(StandardCharsets.UTF_8));
 
-        doThrow(new ForbiddenException("Error: access denied!")).when(postService).updatePost(any(), any(), any());
+        doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(postService).updatePost(any(), any(), any());
 
-        MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart("/api/v1/post/update");
+        MockMultipartHttpServletRequestBuilder builder = MockMvcRequestBuilders.multipart("/api/v1/posts/" + postDto.getId());
         builder.with(request -> {
             request.setMethod("PUT");
             return request;
@@ -292,10 +288,9 @@ class PostControllerTest {
 
         mvc.perform(builder
                         .file(file)
-                        .file(postDtoFile)
-                        .param("postId", String.valueOf(postDto.getId())))
+                        .file(postDtoFile))
                 .andExpect(status().isForbidden())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Error: access denied!"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
     @Test
@@ -315,10 +310,9 @@ class PostControllerTest {
         when(postService.deletePost(deletedPostDto.getId())).thenReturn(deletedPostDto.getId());
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/post/delete")
-                        .param("postId", String.valueOf(deletedPostDto.getId())))
+                        .delete("/api/v1/posts/" + deletedPostDto.getId()))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Post with id = 1 deleted!"));
+                .andExpect(content().string("Пост с id = 1 удалён!"));
     }
 
     @Test
@@ -335,19 +329,18 @@ class PostControllerTest {
                 .authorName("Sergey")
                 .build();
 
-        doThrow(new ForbiddenException("Error: access denied!")).when(postService).deletePost(any());
+        doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(postService).deletePost(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/post/delete")
-                        .param("postId", String.valueOf(deletedPostDto.getId())))
+                        .delete("/api/v1/posts/" + deletedPostDto.getId()))
                 .andExpect(status().isForbidden())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Error: access denied!"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Лента активности с пагинацией.
-    void getFeedUser() throws Exception {
+    void getFeed() throws Exception {
         PostDto postDto1 = PostDto.builder()
                 .id(1L)
                 .description("Description 1")
@@ -368,13 +361,13 @@ class PostControllerTest {
                 .authorName("Ilya")
                 .build();
 
-        when(postService.getFeedUser(any())).thenReturn(List.of(postDto1, postDto2));
+        when(postService.getFeed(any())).thenReturn(List.of(postDto1, postDto2));
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/post/getFeedUser")
+                        .get("/api/v1/posts/feed")
                         .param("page", String.valueOf(0))
                         .param("size", String.valueOf(2))
-                        .param("isSortAsDesk", String.valueOf(true)))
+                        .param("isSortAsDesc", String.valueOf(true)))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].description").value("Description 1"))
@@ -395,16 +388,16 @@ class PostControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Лента без подписок -> пустой список.
-    void getFeedUserNotFound() throws Exception {
-        doThrow(new UserNotFoundException()).when(postService).getFeedUser(any());
+    void getFeedWhenUserNotFound() throws Exception {
+        doThrow(new UserNotFoundException()).when(postService).getFeed(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/post/getFeedUser")
+                        .get("/api/v1/posts/feed")
                         .param("page", String.valueOf(0))
                         .param("size", String.valueOf(2))
-                        .param("isSortAsDesk", String.valueOf(true)))
+                        .param("isSortAsDesc", String.valueOf(true)))
                 .andExpect(status().isNotFound())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Error: user not found!"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: пользователь не найден!"));
     }
 
     @Test
@@ -434,7 +427,7 @@ class PostControllerTest {
         when(postService.getAllPosts(any())).thenReturn(List.of(postDto1, postDto2));
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/post/getAllPosts"))
+                        .get("/api/v1/posts"))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].description").value("Description 1"))
@@ -479,7 +472,7 @@ class PostControllerTest {
         when(postService.getAllPosts(any())).thenReturn(List.of(postDto1, postDto2));
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/post/getAllPosts"))
+                        .get("/api/v1/posts"))
                 .andExpect(status().isForbidden());
     }
 

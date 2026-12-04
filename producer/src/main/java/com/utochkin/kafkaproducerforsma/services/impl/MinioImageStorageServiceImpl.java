@@ -37,10 +37,10 @@ public class MinioImageStorageServiceImpl implements ImageStorageService {
         try {
             createBucket();
         } catch (Exception e) {
-            throw new BadInputDataException("Image upload failed: " + e.getMessage());
+            throw new BadInputDataException("Не удалось загрузить картинку: " + e.getMessage());
         }
         if (!isValid(file)) {
-            throw new BadInputDataException("Incorrect input file");
+            throw new BadInputDataException("Некорректный файл картинки");
         }
         String fileName = generateFileName(file);
         InputStream inputStream;
@@ -49,7 +49,7 @@ public class MinioImageStorageServiceImpl implements ImageStorageService {
             saveImage(inputStream, fileName);
             inputStream.close();
         } catch (Exception e) {
-            throw new BadInputDataException("Image upload failed: " + e.getMessage());
+            throw new BadInputDataException("Не удалось загрузить картинку: " + e.getMessage());
         }
         return fileName;
     }
@@ -69,7 +69,7 @@ public class MinioImageStorageServiceImpl implements ImageStorageService {
     private boolean isValid(MultipartFile multipartFile) {
         boolean result = true;
         String contentType = multipartFile.getContentType();
-        Objects.requireNonNull(contentType, "Content-Type must not be null.");
+        Objects.requireNonNull(contentType, "Content-Type не должен быть null.");
         if (!isSupportedContentType(contentType)) {
             result = false;
         }

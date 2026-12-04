@@ -8,7 +8,6 @@ import com.utochkin.kafkaproducerforsma.models.User;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -37,7 +36,7 @@ public class ChatDto implements Serializable {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
     private LocalDateTime createdAt;
 
-    @Schema(description = "Последенее сообщение в чате", example = "Последенее сообщение в чате", type = "string",
+    @Schema(description = "Последнее сообщение в чате", example = "Последнее сообщение в чате", type = "string",
             requiredMode = Schema.RequiredMode.NOT_REQUIRED, accessMode = Schema.AccessMode.READ_ONLY)
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private String lastMessage;
@@ -50,7 +49,10 @@ public class ChatDto implements Serializable {
     @NotNull(message = "SecondUserId must be not null.")
     private Long secondUserId;
 
+    // Внутреннее поле для проверок доступа в сервисах: в JSON и Swagger
+    // не попадает (@JsonIgnore + @Schema(hidden)).
     @JsonIgnore
+    @Schema(hidden = true)
     private Set<User> users;
 
 }

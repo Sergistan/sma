@@ -36,8 +36,8 @@ public interface ChatService {
     List<MessageDto> getAllMessagesInChat(Long chatId);
 
     // Чат по id без проверки доступа — для внутреннего WebSocket-пути.
-    ChatDto getChatByIdFromMessageDto(Long chatId);
+    ChatDto getChatByIdUnchecked(Long chatId);
 
     // Последнее сообщение без проверки доступа — для внутреннего пути.
-    String getLastMessageFromMessageDto(Long chatId);
+    String getLastMessageUnchecked(Long chatId);
 }

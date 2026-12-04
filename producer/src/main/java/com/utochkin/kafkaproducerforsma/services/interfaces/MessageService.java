@@ -12,11 +12,11 @@ import com.utochkin.kafkaproducerforsma.dto.request.MessageDeleteIdRequest;
 public interface MessageService {
 
     // Добавление сообщения в чат; чат и участник проверяются внутри.
-    MessageDto addMessage(Long chatId, MessageDto messageDTO, String senderName);
+    MessageDto addMessage(Long chatId, MessageDto messageDto, String senderName);
 
     // Редактирование своего сообщения (только автор).
-    UpdateMessageDto update(UpdateMessageDto updateMessageDto, String senderName);
+    UpdateMessageDto updateMessage(UpdateMessageDto updateMessageDto, String senderName);
 
     // Удаление своего сообщения (только автор).
-    MessageDeleteIdRequest deleteById(MessageDeleteIdRequest messageDeleteIdRequest, String senderName);
+    MessageDeleteIdRequest deleteMessage(MessageDeleteIdRequest messageDeleteIdRequest, String senderName);
 }

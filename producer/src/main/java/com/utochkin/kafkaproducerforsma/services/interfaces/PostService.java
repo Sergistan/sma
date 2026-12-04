@@ -8,7 +8,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 
 /**
- * Контракт сервиса постов: CRUD, лента подписок, картинки.
+ * Контракт сервиса постов: CRUD, лента, картинки.
  */
 public interface PostService {
 
@@ -24,8 +24,9 @@ public interface PostService {
     // Удаление поста вместе с его картинкой.
     Long deletePost(Long postId);
 
-    // Лента активности: посты пользователей, на которых подписан текущий.
-    List<PostDto> getFeedUser(Pageable paging);
+    // Лента активности: собственные посты + посты авторов, на которых подписан
+    // текущий пользователь.
+    List<PostDto> getFeed(Pageable pageable);
 
     // Все посты (только ADMIN), постранично.
     List<PostDto> getAllPosts(Pageable pageable);

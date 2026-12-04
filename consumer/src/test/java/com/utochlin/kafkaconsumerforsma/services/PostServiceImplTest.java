@@ -53,7 +53,6 @@ class PostServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         user2 = User.builder()
@@ -62,7 +61,6 @@ class PostServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         postDto = PostDto.builder()
@@ -122,7 +120,6 @@ class PostServiceImplTest {
                 .email("alina@example.com")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
         user2.setFollowers(Set.of(user1, user3));
 

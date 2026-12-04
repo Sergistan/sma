@@ -13,38 +13,39 @@ import java.util.List;
 public interface UserService {
 
     // Поиск пользователя по имени; бросает 404, если не найден.
-    User findByName(String name);
+    User findByName(String username);
 
     // Поиск пользователя по id; бросает 404, если не найден.
-    User getById(Long id);
+    User getById(Long userId);
 
     // Регистрация нового пользователя (пароль хешируется внутри).
     User createUser(UserDto userDto);
 
-    // Отправка заявки <добавить в друзья>: заявитель становится подписчиком.
-    Long createFriendRequest(Long userIdTo);
+    // Отправка заявки «добавить в друзья» получателю: заявитель становится
+    // его подписчиком.
+    Long sendFriendRequest(Long recipientId);
 
-    // Принятие заявки: оба пользователя становятся друзьями.
-    Long acceptFriendRequest(Long userIdSendedRequest);
+    // Принятие заявки от отправителя: оба становятся друзьями.
+    Long acceptFriendRequest(Long requesterId);
 
-    // Отклонение заявки: отправитель остаётся подписчиком.
-    Long refuseFriendRequest(Long userIdSendedRequest);
+    // Отклонение заявки от отправителя: отправитель остаётся подписчиком.
+    Long rejectFriendRequest(Long requesterId);
 
     // Отписка текущего пользователя от указанного.
-    Long refuseFollower(Long userId);
+    Long unfollowUser(Long userId);
 
     // Удаление из друзей; чат между ними удаляется.
-    Long deleteFriend(Long userIdDeleted);
+    Long deleteFriend(Long friendId);
 
     // Все пользователи (только ADMIN), постранично.
     List<UserDto> getAllUsers(Pageable pageable);
 
     // Id пользователя по имени.
-    Long getIdUser(String username);
+    Long getUserIdByUsername(String username);
 
     // Список друзей текущего пользователя.
-    List<UserDto> getAllUsersFriends();
+    List<UserDto> getFriendsOfCurrentUser();
 
     // Список подписчиков текущего пользователя.
-    List<UserDto> getAllUsersFollowers();
+    List<UserDto> getFollowersOfCurrentUser();
 }

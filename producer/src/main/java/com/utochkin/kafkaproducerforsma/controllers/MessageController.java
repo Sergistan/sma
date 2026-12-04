@@ -12,7 +12,7 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 
 import java.security.Principal;
 
@@ -30,35 +30,35 @@ public class MessageController {
     // всем подряд: трафик видят только участники этого чата.
     private final SimpMessagingTemplate messagingTemplate;
 
-    @RequestMapping("/start")
+    @GetMapping("/start")
     public String start() {
         return "start";
     }
 
-    @MessageMapping("/add/{chatId}")
+    @MessageMapping("/chats/{chatId}/messages")
     public void addMessage(@DestinationVariable Long chatId,
-                           @Payload @Valid MessageDto messageDTO,
+                           @Payload @Valid MessageDto messageDto,
                            Principal principal) {
         // principal.getName() — это subject JWT, то есть настоящее имя отправителя.
-        MessageDto saved = messageService.addMessage(chatId, messageDTO, principal.getName());
+        MessageDto saved = messageService.addMessage(chatId, messageDto, principal.getName());
         messagingTemplate.convertAndSend("/chat/" + chatId, saved);
     }
 
-    @MessageMapping("/delete/{chatId}")
+    @MessageMapping("/chats/{chatId}/messages/delete")
     public void deleteMessage(@DestinationVariable Long chatId,
                               @Payload MessageDeleteIdRequest messageDeleteIdRequest,
                               Principal principal) {
         MessageDeleteIdRequest deleted =
-                messageService.deleteById(messageDeleteIdRequest, principal.getName());
+                messageService.deleteMessage(messageDeleteIdRequest, principal.getName());
         messagingTemplate.convertAndSend("/chat/" + chatId, deleted);
     }
 
-    @MessageMapping("/update/{chatId}")
+    @MessageMapping("/chats/{chatId}/messages/update")
     public void updateMessage(@DestinationVariable Long chatId,
                               @Payload @Valid UpdateMessageDto updateMessageDto,
                               Principal principal) {
         UpdateMessageDto updated =
-                messageService.update(updateMessageDto, principal.getName());
+                messageService.updateMessage(updateMessageDto, principal.getName());
         messagingTemplate.convertAndSend("/chat/" + chatId, updated);
     }
 

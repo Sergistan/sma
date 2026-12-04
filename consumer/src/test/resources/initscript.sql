@@ -10,23 +10,17 @@ create table if not exists users
 );
 insert into users (id,name, password, email, role)
 VALUES (1,'Sergey', '$2a$12$uhKy.MGqmfYcgbkTd3ZR.eyXKVrU3gm0epHhSy6cfXzydbX4n3Ws2', 'sergistan.utochkin@yandex.ru','ROLE_USER'); /* password 111 */
+insert into users (id, name, password, email, role)
+VALUES (2, 'Ilya', '$2a$12$5lWa/FKZ925t3p.QDvj/oeo38ot7Lna9vhhiCYCOBv8YV0h2uN/5q', 'dzaga73i98@gmail.com', 'ROLE_USER'); /* password 222 */
 create table if not exists followers
 (
     user_id     int references users (id),
     follower_id int references users (id),
     primary key (user_id, follower_id)
 );
-create table if not exists posts
-(
-    id          bigserial primary key,
-    description varchar(255) not null,
-    message     varchar(255) not null,
-    image_name  varchar(255) unique,
-    created_at  timestamp,
-    user_id     bigserial    references users (id) on delete set null
-);
-insert into posts (id,description, message, image_name, created_at, user_id)
-VALUES (1,'New description', 'New message', null, '2024-03-19 16:58', 1);
+-- Ilya подписан на Sergey: рассылка письма в интеграционном тесте
+-- доходит до адресата.
+insert into followers (user_id, follower_id) VALUES (1, 2);
 create table if not exists chats
 (
     id           bigserial primary key,
@@ -42,8 +36,8 @@ create table if not exists messages
     chat_id   bigserial    references chats (id) on delete set null
 );
 
--- Дедупликация Kafka-событий: eventId уже обработан — повторная доставка
--- не должна оборачиваться повторными письмами (at-least-once).
+-- Дедупликация Kafka-событий: eventId уже обработан - повторная доставка
+-- не превращается в второе письмо (at-least-once).
 create table if not exists processed_messages
 (
     event_id     varchar(64) primary key,

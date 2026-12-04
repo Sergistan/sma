@@ -64,8 +64,9 @@ public class BaseSpringTestFull {
     static private Consumer<Long, PostDto> prepareConsumer() {
         Map<String, Object> consumerProps = KafkaTestUtils.consumerProps(kafkaContainer.getBootstrapServers(), "integration-test-consumer", "true");
         consumerProps.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-        consumerProps.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, LongSerializer.class);
-        consumerProps.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+        // Не мёртвый конфиг: DefaultKafkaConsumerFactory вызывает configure(props)
+        // на переданном инстансе JsonDeserializer, и доверенные пакеты нужны для
+        // разбора заголовков типов (__TypeId__ от JsonSerializer).
         consumerProps.put(JsonDeserializer.TRUSTED_PACKAGES, "*");
 
         return new DefaultKafkaConsumerFactory<>(consumerProps, new LongDeserializer(), new JsonDeserializer<PostDto>()).createConsumer();

@@ -22,7 +22,10 @@ public interface PostMapper {
     PostDto toDto(Post post);
 
     // DTO -> сущность; пользователь и картинка назначаются в сервисе.
+    // id игнорируется: пост не может получить id из запроса клиента —
+    // иначе createPost сохранил бы сущность поверх существующей.
     @Mapping(target = "createdAt", expression = "java(LocalDateTime.now())")
+    @Mapping(target = "id", ignore = true)
     @Mapping(target = "user", ignore = true)
     Post toEntity(PostDto postDto);
 

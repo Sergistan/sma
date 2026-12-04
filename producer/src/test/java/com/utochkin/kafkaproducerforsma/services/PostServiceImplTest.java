@@ -540,7 +540,7 @@ class PostServiceImplTest {
 
     // Лента: посты обоих подписок, порядок ASC по времени создания.
     @Test
-    void getFeedUser() {
+    void getFeed() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -629,15 +629,15 @@ class PostServiceImplTest {
 
         when(postMapper.toListDto(content)).thenReturn(List.of(postDto1, postDto2));
 
-        Assertions.assertEquals(List.of(postDto1, postDto2), postService.getFeedUser(pageRequest));
-        Assertions.assertNotEquals(List.of(postDto2, postDto1), postService.getFeedUser(pageRequest));
-        Assertions.assertNotEquals(List.of(postDto1), postService.getFeedUser(pageRequest));
-        Assertions.assertNotEquals(List.of(postDto2), postService.getFeedUser(pageRequest));
+        Assertions.assertEquals(List.of(postDto1, postDto2), postService.getFeed(pageRequest));
+        Assertions.assertNotEquals(List.of(postDto2, postDto1), postService.getFeed(pageRequest));
+        Assertions.assertNotEquals(List.of(postDto1), postService.getFeed(pageRequest));
+        Assertions.assertNotEquals(List.of(postDto2), postService.getFeed(pageRequest));
     }
 
-    // Нет подписок — лента пустая.
+    // Нет подписок — лента пустая (старое имя сценария: только посты подписок).
     @Test
-    void getFeedUserWhenNotFollowers() {
+    void getFeedWhenNoSubscriptions() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -659,7 +659,7 @@ class PostServiceImplTest {
 
         when(postRepository.getLastPostsFollowers(user1.getId(), pageRequest)).thenReturn(lastPostsFollowers);
 
-        Assertions.assertEquals(Collections.emptyList(), postService.getFeedUser(pageRequest));
+        Assertions.assertEquals(Collections.emptyList(), postService.getFeed(pageRequest));
     }
 
     // Администратор читает все посты.

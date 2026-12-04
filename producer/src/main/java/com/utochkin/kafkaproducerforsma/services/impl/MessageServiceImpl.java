@@ -38,18 +38,15 @@ public class MessageServiceImpl implements MessageService {
 
     @Override
     public MessageDto addMessage(Long chatId, MessageDto messageDto, String senderName) {
-
-        User user = userService.findByName(senderName);
-        ChatDto chatDto = chatService.getChatByIdFromMessageDto(chatId);
-        if (!chatDto.getUsers().contains(user)){
-            throw new BadInputDataException("Your name is incorrect!");
-        }
+        User sender = userService.findByName(senderName);
+        ChatDto chatDto = chatService.getChatByIdUnchecked(chatId);
+        requireChatMembership(sender, chatDto);
 
         Chat chat = chatMapper.toChat(chatDto);
-        Message message = messageMapper.toMessage(messageDto, user, chat);
+        Message message = messageMapper.toMessage(messageDto, sender, chat);
 
         messageRepository.save(message);
-        setAndSaveLastMessageAtChatById(chatId);
+        refreshLastMessageAtChat(chatId);
 
         return messageMapper.toMessageDto(message);
     }
@@ -57,54 +54,64 @@ public class MessageServiceImpl implements MessageService {
     // Удалять сообщение может только его автор: запись сначала загружается из БД,
     // и владелец проверяется до каких-либо изменений.
     @Override
-    public MessageDeleteIdRequest deleteById(MessageDeleteIdRequest messageDeleteIdRequest, String senderName) {
-        User user = userService.findByName(senderName);
-        ChatDto chatDto = chatService.getChatByIdFromMessageDto(messageDeleteIdRequest.getIdChat());
-        if (!chatDto.getUsers().contains(user)){
-            throw new BadInputDataException("Your name is incorrect!");
-        }
+    public MessageDeleteIdRequest deleteMessage(MessageDeleteIdRequest messageDeleteIdRequest, String senderName) {
+        User sender = requireChatParticipant(senderName, messageDeleteIdRequest.getIdChat());
 
-        Message message = messageRepository.findById(messageDeleteIdRequest.getIdMessage())
-                .orElseThrow(MessageNotFoundException::new);
-        if (message.getSender() == null || !message.getSender().getName().equals(user.getName())) {
-            throw new BadInputDataException("You can delete only your own messages!");
-        }
+        Message message = requireOwnedMessage(messageDeleteIdRequest.getIdMessage(), sender);
 
         messageRepository.delete(message);
 
-        setAndSaveLastMessageAtChatById(messageDeleteIdRequest.getIdChat());
+        refreshLastMessageAtChat(messageDeleteIdRequest.getIdChat());
 
         log.info("Message with id = {} deleted.", messageDeleteIdRequest.getIdMessage());
         return new MessageDeleteIdRequest(messageDeleteIdRequest.getIdMessage(), messageDeleteIdRequest.getIdChat(), true);
     }
 
+    // Редактировать сообщение может только его автор.
     @Override
-    public UpdateMessageDto update(UpdateMessageDto updateMessageDto, String senderName) {
-        User user = userService.findByName(senderName);
-        ChatDto chatDto = chatService.getChatByIdFromMessageDto(updateMessageDto.getChatId());
-        if (!chatDto.getUsers().contains(user)){
-            throw new BadInputDataException("Your name is incorrect!");
-        }
+    public UpdateMessageDto updateMessage(UpdateMessageDto updateMessageDto, String senderName) {
+        User sender = requireChatParticipant(senderName, updateMessageDto.getChatId());
 
-        Message message = messageRepository.findById(updateMessageDto.getId())
-                .orElseThrow(MessageNotFoundException::new);
-        if (message.getSender() == null || !message.getSender().getName().equals(user.getName())) {
-            throw new BadInputDataException("You can update only your own messages!");
-        }
+        Message message = requireOwnedMessage(updateMessageDto.getId(), sender);
 
-        Message updateMessage = messageMapper.update(message, updateMessageDto);
-        messageRepository.save(updateMessage);
+        Message updatedMessage = messageMapper.update(message, updateMessageDto);
+        messageRepository.save(updatedMessage);
 
-        setAndSaveLastMessageAtChatById(updateMessageDto.getChatId());
+        refreshLastMessageAtChat(updateMessageDto.getChatId());
 
-        log.info("Message with id = {} updated.", updateMessage.getId());
-        UpdateMessageDto updateMessageDtoAfterSave = messageMapper.toUpdateMessageDto(updateMessage);
-        updateMessageDtoAfterSave.setUpdated(true);
-        updateMessageDtoAfterSave.setSenderName(senderName);
-        return updateMessageDtoAfterSave;
+        log.info("Message with id = {} updated.", updatedMessage.getId());
+        UpdateMessageDto updatedMessageDto = messageMapper.toUpdateMessageDto(updatedMessage);
+        updatedMessageDto.setUpdated(true);
+        updatedMessageDto.setSenderName(senderName);
+        return updatedMessageDto;
     }
 
-    void setAndSaveLastMessageAtChatById(Long chatId){
+    // Отправитель должен быть участником чата; возвращает его.
+    private User requireChatParticipant(String senderName, Long chatId) {
+        User sender = userService.findByName(senderName);
+        ChatDto chatDto = chatService.getChatByIdUnchecked(chatId);
+        requireChatMembership(sender, chatDto);
+        return sender;
+    }
+
+    // Отправитель должен быть участником чата.
+    private void requireChatMembership(User sender, ChatDto chatDto) {
+        if (!chatDto.getUsers().contains(sender)) {
+            throw new BadInputDataException("Отправитель не состоит в этом чате");
+        }
+    }
+
+    // Сообщение по id с проверкой, что указанный пользователь — его автор.
+    private Message requireOwnedMessage(Long messageId, User sender) {
+        Message message = messageRepository.findById(messageId).orElseThrow(MessageNotFoundException::new);
+        if (message.getSender() == null || !message.getSender().getName().equals(sender.getName())) {
+            throw new BadInputDataException("Отправитель не является автором сообщения");
+        }
+        return message;
+    }
+
+    // Обновляет кэш последнего сообщения в самом чате.
+    private void refreshLastMessageAtChat(Long chatId) {
         Chat chat = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
         chat.setLastMessage(messageRepository.getLastMessageFromChat(chatId));
         chatRepository.save(chat);

@@ -10,6 +10,7 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -101,7 +102,7 @@ public class AppConfig {
                                                             .value()
                                             );
                                             response.getWriter()
-                                                    .write("Unauthorized.");
+                                                    .write("Требуется аутентификация.");
                                         })
                                 .accessDeniedHandler(
                                         (request, response, exception) -> {
@@ -110,7 +111,7 @@ public class AppConfig {
                                                             .value()
                                             );
                                             response.getWriter()
-                                                    .write("Unauthorized.");
+                                                    .write("Доступ запрещён.");
                                         }))
                 // /ws/** остаётся публичным: HTTP-хендшейк открыт, но сама STOMP-сессия
                 // аутентифицируется интерцептором AuthChannelInterceptor на CONNECT.
@@ -118,11 +119,14 @@ public class AppConfig {
                 .authorizeHttpRequests(configurer ->
                         // /v3/api-docs.yaml отдельно: слэш-паттерн /v3/api-docs/**
                         // не покрывает вариант с расширением .yaml.
+                        // Списки всех постов/пользователей/чатов — только ADMIN.
+                        // Правила привязаны к HTTP-методу: POST /api/v1/posts
+                        // (создание поста) остаётся доступным обычным пользователям.
                         configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/actuator/health", "/swagger-ui/**", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-resources/*")
                                 .permitAll()
-                                .requestMatchers("/api/v1/post/getAllPosts").hasRole("ADMIN")
-                                .requestMatchers("/api/v1/user/getAllUsers").hasRole("ADMIN")
-                                .requestMatchers("/api/v1/chat/getAllChats").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/v1/posts").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
+                                .requestMatchers(HttpMethod.GET, "/api/v1/chats").hasRole("ADMIN")
                                 .anyRequest().authenticated())
                 .addFilterBefore(new JwtTokenFilter(tokenProvider),
                         UsernamePasswordAuthenticationFilter.class);

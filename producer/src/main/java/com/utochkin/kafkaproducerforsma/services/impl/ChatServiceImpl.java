@@ -13,16 +13,15 @@ import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.ChatRepository;
 import com.utochkin.kafkaproducerforsma.repository.MessageRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
+import com.utochkin.kafkaproducerforsma.security.SecurityUtils;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -46,57 +45,42 @@ public class ChatServiceImpl implements ChatService {
     @Transactional(readOnly = true)
     @Override
     public ChatDto getChatById(Long chatId) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        Chat chatById = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
-
-        if (chatById.getUsers().stream().map(User::getName).noneMatch(x -> x.equals(name))) {
-            throw new ForbiddenException("Error: access denied!");
-        }
-
-        ChatDto chatDto = chatMapper.toDto(chatById);
-
-        chatDto.setLastMessage(getLastMessage(chatId));
-
-        return chatDto;
+        Chat chat = requireChatMember(chatId);
+        return toChatDtoWithLastMessage(chat);
     }
 
     // Вариант для внутреннего использования (WebSocket-путь):
     // без проверки доступа — её выполняет MessageServiceImpl по отправителю.
     @Override
-    public ChatDto getChatByIdFromMessageDto(Long chatId) {
-        Chat chatById = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
-
-        ChatDto chatDto = chatMapper.toDto(chatById);
-
-        chatDto.setLastMessage(getLastMessageFromMessageDto(chatId));
-
-        return chatDto;
+    public ChatDto getChatByIdUnchecked(Long chatId) {
+        Chat chat = requireChat(chatId);
+        return toChatDtoWithLastMessage(chat);
     }
 
     // Создание чата: один из участников — текущий пользователь, оба — друзья.
     @Override
     public ChatDto createChat(ChatDto chatDto) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
+        String username = SecurityUtils.currentUsername();
 
         User firstUser = userService.getById(chatDto.getFirstUserId());
         User secondUser = userService.getById(chatDto.getSecondUserId());
 
-        if ((!name.equals(firstUser.getName())) && (!(name.equals(secondUser.getName())))) {
-            throw new ForbiddenException("Error: access denied!");
+        if (!username.equals(firstUser.getName()) && !username.equals(secondUser.getName())) {
+            throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
 
         if (!firstUser.getFriends().contains(secondUser)) {
-            throw new BadInputDataException("These users can't have a chat");
+            throw new BadInputDataException("Эти пользователи не могут иметь общий чат");
         }
 
         if (firstUser.getChats().stream()
                 .anyMatch(chat -> secondUser.getChats().contains(chat))) {
-            throw new BadInputDataException("These users already have a chat");
+            throw new BadInputDataException("У этих пользователей уже есть общий чат");
         }
 
         Chat chat = chatMapper.toChat(chatDto);
 
-        chat.setUsers(Set.of(firstUser,secondUser));
+        chat.setUsers(Set.of(firstUser, secondUser));
         chat.setCreatedAt(LocalDateTime.now());
 
         chatRepository.save(chat);
@@ -106,27 +90,25 @@ public class ChatServiceImpl implements ChatService {
     // Удаление чата: доступно только участникам.
     @Override
     public void deleteChatById(Long chatId) {
-        checkAccessByChatId(chatId);
-        chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
+        requireChatMember(chatId);
         chatRepository.deleteById(chatId);
     }
 
     // Вступление в чат: только друг единственного участника, максимум 2 человека.
     @Override
     public Long joinChat(Long chatId) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
+        User user = currentUser();
 
-        Chat chat = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
+        Chat chat = requireChat(chatId);
 
         if (chat.getUsers().size() == 2) {
-            throw new BadInputDataException("There are already two users in the chat");
+            throw new BadInputDataException("В чате уже два участника");
         }
 
-        User oneManChat = chat.getUsers().stream().findFirst().orElseThrow(UserNotFoundException::new);
+        User onlyMember = chat.getUsers().stream().findFirst().orElseThrow(UserNotFoundException::new);
 
-        if (!oneManChat.getFriends().contains(user)) {
-            throw new ForbiddenException("Error: access denied!");
+        if (!onlyMember.getFriends().contains(user)) {
+            throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
 
         chat.getUsers().add(user);
@@ -138,13 +120,12 @@ public class ChatServiceImpl implements ChatService {
     // Выход из чата; когда уходит последний — чат удаляется целиком.
     @Override
     public Long leaveChat(Long chatId) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
+        User user = currentUser();
 
-        Chat chat = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
+        Chat chat = requireChat(chatId);
 
         if (!chat.getUsers().contains(user)) {
-            throw new ForbiddenException("Error: access denied!");
+            throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
 
         chat.getUsers().remove(user);
@@ -160,14 +141,14 @@ public class ChatServiceImpl implements ChatService {
     @Transactional(readOnly = true)
     @Override
     public String getLastMessage(Long chatId) {
-        checkAccessByChatId(chatId);
+        requireChatMember(chatId);
         return messageRepository.getLastMessageFromChat(chatId);
     }
 
     // То же без проверки доступа (внутренний вызов из WebSocket-пути).
     @Transactional(readOnly = true)
     @Override
-    public String getLastMessageFromMessageDto(Long chatId) {
+    public String getLastMessageUnchecked(Long chatId) {
         return messageRepository.getLastMessageFromChat(chatId);
     }
 
@@ -175,7 +156,7 @@ public class ChatServiceImpl implements ChatService {
     @Transactional(readOnly = true)
     @Override
     public List<MessageDto> getAllMessagesInChat(Long chatId) {
-        checkAccessByChatId(chatId);
+        requireChatMember(chatId);
         return messageMapper.toListDto(messageRepository.getAllMessagesInChat(chatId));
     }
 
@@ -183,26 +164,45 @@ public class ChatServiceImpl implements ChatService {
     @Transactional(readOnly = true)
     @Override
     public List<ChatDto> getAllChats(Pageable pageable) {
-        checkAccessByAdmin();
+        checkAdminAccess();
         return chatMapper.toListDto(chatRepository.findAll(pageable).getContent());
     }
 
-    // Проверяет, что текущий пользователь — участник чата.
-    public void checkAccessByChatId(Long chatId) throws ForbiddenException, ChatNotFoundException {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        Chat chat = chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
+    // Проверяет, что текущий пользователь — участник чата; возвращает чат.
+    private Chat requireChatMember(Long chatId) throws ForbiddenException, ChatNotFoundException {
+        Chat chat = requireChat(chatId);
+        // Имя текущего пользователя вычисляется до стрима: даже у чата без
+        // участников обращение к security-контексту должно происходить всегда.
+        String username = SecurityUtils.currentUsername();
         Set<User> users = chat.getUsers();
-        if (users.stream().map(User::getName).noneMatch(x -> x.equals(name))) {
-            throw new ForbiddenException("Error: access denied!");
+        if (users.stream().map(User::getName).noneMatch(x -> x.equals(username))) {
+            throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
+        return chat;
     }
 
     // Проверяет, что текущий пользователь — администратор.
-    public void checkAccessByAdmin() throws ForbiddenException {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        List<String> allNameAdmins = userRepository.getAllNameAdmins();
-        if (allNameAdmins.stream().noneMatch(x -> x.equals(name))) {
-            throw new ForbiddenException("Error: access denied!");
+    public void checkAdminAccess() throws ForbiddenException {
+        String username = SecurityUtils.currentUsername();
+        if (userRepository.getAllNameAdmins().stream().noneMatch(x -> x.equals(username))) {
+            throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
+    }
+
+    // Чат по id; 404, если не найден.
+    private Chat requireChat(Long chatId) {
+        return chatRepository.findById(chatId).orElseThrow(ChatNotFoundException::new);
+    }
+
+    // Текущий (аутентифицированный) пользователь; 404, если его нет в БД.
+    private User currentUser() {
+        return userRepository.findByName(SecurityUtils.currentUsername()).orElseThrow(UserNotFoundException::new);
+    }
+
+    // DTO чата с актуальным последним сообщением.
+    private ChatDto toChatDtoWithLastMessage(Chat chat) {
+        ChatDto chatDto = chatMapper.toDto(chat);
+        chatDto.setLastMessage(getLastMessageUnchecked(chat.getId()));
+        return chatDto;
     }
 }

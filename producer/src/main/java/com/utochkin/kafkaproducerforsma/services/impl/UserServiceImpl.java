@@ -10,11 +10,11 @@ import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
+import com.utochkin.kafkaproducerforsma.security.SecurityUtils;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,15 +43,15 @@ public class UserServiceImpl implements UserService {
     // Ищет пользователя по имени; 404, если не найден.
     @Transactional(readOnly = true)
     @Override
-    public User findByName(String name) {
-        return userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
+    public User findByName(String username) {
+        return userRepository.findByName(username).orElseThrow(UserNotFoundException::new);
     }
 
     // Возвращает пользователя по id; 404, если не найден.
     @Transactional(readOnly = true)
     @Override
-    public User getById(Long id) {
-        return userRepository.findById(id).orElseThrow(UserNotFoundException::new);
+    public User getById(Long userId) {
+        return userRepository.findById(userId).orElseThrow(UserNotFoundException::new);
     }
 
     // Регистрация: пароль хешируется BCrypt, роль всегда ROLE_USER.
@@ -65,115 +65,108 @@ public class UserServiceImpl implements UserService {
     // Заявка в друзья: отправитель становится подписчиком и появляется
     // в списке заявок получателя. Повторная заявка другу — ошибка 400.
     @Override
-    public Long createFriendRequest(Long userIdTo) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User userFrom = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
-        checkingTheRequestToYourself(userFrom, userIdTo);
+    public Long sendFriendRequest(Long recipientId) {
+        User requester = currentUser();
+        checkNotSelfAction(requester, recipientId);
 
-        User userTo = userRepository.findById(userIdTo).orElseThrow(UserNotFoundException::new);
-        if (userFrom.getFriends().contains(userTo)) {
-            throw new BadInputDataException(String.format("User with id = %s already have friend with id = %s", userFrom.getId(), userIdTo));
+        User recipient = requireUser(recipientId);
+        if (requester.getFriends().contains(recipient)) {
+            throw new BadInputDataException(String.format("Пользователь с id = %s уже дружит с пользователем с id = %s", requester.getId(), recipientId));
         }
-        userTo.addFollower(userFrom);
-        userTo.addFriendRequest(userFrom);
-        return userFrom.getId();
+        recipient.addFollower(requester);
+        recipient.addFriendRequest(requester);
+        return requester.getId();
     }
 
 
     // Принятие заявки: оба становятся друзьями и подписчиками друг на друга.
     @Override
-    public Long acceptFriendRequest(Long userIdSendedRequest) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User userAccepted = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
-        checkingTheRequestToYourself(userAccepted, userIdSendedRequest);
+    public Long acceptFriendRequest(Long requesterId) {
+        User accepter = currentUser();
+        checkNotSelfAction(accepter, requesterId);
 
-        User userSendedRequest = userRepository.findById(userIdSendedRequest).orElseThrow(UserNotFoundException::new);
-        ifExistFriendRequestThenDeleteFriendRequest(userAccepted, userSendedRequest);
-        if (userAccepted.getFriends().contains(userSendedRequest)) {
-            throw new BadInputDataException(String.format("User with id = %s already friend with id = %s", userAccepted.getId(), userIdSendedRequest));
+        User requester = requireUser(requesterId);
+        removeExistingFriendRequest(accepter, requester);
+        if (accepter.getFriends().contains(requester)) {
+            throw new BadInputDataException(String.format("Пользователь с id = %s уже дружит с пользователем с id = %s", accepter.getId(), requesterId));
         }
-        userAccepted.addFriend(userSendedRequest);
-        userSendedRequest.addFollower(userAccepted);
-        return userAccepted.getId();
+        accepter.addFriend(requester);
+        requester.addFollower(accepter);
+        return accepter.getId();
     }
 
     // Отклонение заявки: отправитель остаётся подписчиком (правило соцсети).
     @Override
-    public Long refuseFriendRequest(Long userIdSendedRequest) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User userRefusedRequest = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
-        checkingTheRequestToYourself(userRefusedRequest, userIdSendedRequest);
+    public Long rejectFriendRequest(Long requesterId) {
+        User rejecter = currentUser();
+        checkNotSelfAction(rejecter, requesterId);
 
-        User userSendedRequest = userRepository.findById(userIdSendedRequest).orElseThrow(UserNotFoundException::new);
-        ifExistFriendRequestThenDeleteFriendRequest(userRefusedRequest, userSendedRequest);
+        User requester = requireUser(requesterId);
+        removeExistingFriendRequest(rejecter, requester);
 
-        if (userSendedRequest.getFriends().contains(userRefusedRequest)) {
-            throw new BadInputDataException(String.format("User with id = %s already accept friend request user with id = %s", userRefusedRequest.getId(), userIdSendedRequest));
+        if (requester.getFriends().contains(rejecter)) {
+            throw new BadInputDataException(String.format("Пользователь с id = %s уже принял заявку пользователя с id = %s", rejecter.getId(), requesterId));
         }
-        return userRefusedRequest.getId();
+        return rejecter.getId();
     }
 
     // Отписка: удаляет текущего пользователя из подписчиков указанного.
     @Override
-    public Long refuseFollower(Long userId) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User userRefused = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
-        checkingTheRequestToYourself(userRefused, userId);
+    public Long unfollowUser(Long userId) {
+        User unfollower = currentUser();
+        checkNotSelfAction(unfollower, userId);
 
-        User user = userRepository.findById(userId).orElseThrow(UserNotFoundException::new);
-        if (!user.getFollowers().contains(userRefused)) {
-            throw new BadInputDataException(String.format("User with id = %s not have follower on id = %s", userId, userRefused.getId()));
+        User followed = requireUser(userId);
+        if (!followed.getFollowers().contains(unfollower)) {
+            throw new BadInputDataException(String.format("Пользователь с id = %s не подписан на пользователя с id = %s", unfollower.getId(), userId));
         }
-        user.deleteFollower(userRefused);
-        return userRefused.getId();
+        followed.deleteFollower(unfollower);
+        return unfollower.getId();
     }
 
     // Удаление из друзей: инициатор отписывается, второй остаётся подписчиком.
     // Чат между бывшими друзьями удаляется ПОСЛЕ коммита этой транзакции —
     // слушателем FriendDeletedEventListener по событию FriendDeletedEvent.
     @Override
-    public Long deleteFriend(Long userIdDeleted) {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
-        checkingTheRequestToYourself(user, userIdDeleted);
+    public Long deleteFriend(Long friendId) {
+        User initiator = currentUser();
+        checkNotSelfAction(initiator, friendId);
 
-        User userDeleted = userRepository.findById(userIdDeleted).orElseThrow(UserNotFoundException::new);
-        if (!user.getFriends().contains(userDeleted)) {
-            throw new BadInputDataException(String.format("User with id = %s not have friend with id = %s", user.getId(), userIdDeleted));
+        User friend = requireUser(friendId);
+        if (!initiator.getFriends().contains(friend)) {
+            throw new BadInputDataException(String.format("У пользователя с id = %s нет друга с id = %s", initiator.getId(), friendId));
         }
-        user.deleteFriend(userDeleted);
-        userDeleted.deleteFollower(user);
+        initiator.deleteFriend(friend);
+        friend.deleteFollower(initiator);
 
-        if (user.getChats().stream()
-                .anyMatch(chat -> userDeleted.getChats().contains(chat))) {
-            Chat chat = user.getChats().stream().filter(x -> x.getUsers().contains(userDeleted)).findFirst().orElseThrow(ChatNotFoundException::new);
+        if (initiator.getChats().stream()
+                .anyMatch(chat -> friend.getChats().contains(chat))) {
+            Chat chat = initiator.getChats().stream().filter(x -> x.getUsers().contains(friend)).findFirst().orElseThrow(ChatNotFoundException::new);
             eventPublisher.publishEvent(new FriendDeletedEvent(chat.getId()));
         }
-        return user.getId();
+        return initiator.getId();
     }
 
     // Все пользователи: только для администратора, постранично.
     @Transactional(readOnly = true)
     @Override
     public List<UserDto> getAllUsers(Pageable pageable) {
-        checkAccessByAdmin();
+        checkAdminAccess();
         return userMapper.toListDto(userRepository.findAll(pageable).getContent());
     }
 
     // Ищет id пользователя по имени.
     @Transactional(readOnly = true)
     @Override
-    public Long getIdUser(String username) {
-        User user = userRepository.findByName(username).orElseThrow(UserNotFoundException::new);
-        return user.getId();
+    public Long getUserIdByUsername(String username) {
+        return findByName(username).getId();
     }
 
     // Список друзей текущего пользователя.
     @Transactional(readOnly = true)
     @Override
-    public List<UserDto> getAllUsersFriends() {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
+    public List<UserDto> getFriendsOfCurrentUser() {
+        User user = currentUser();
         if (!user.getFriends().isEmpty()) {
             return userMapper.toListDto(user.getFriends().stream().toList());
         }
@@ -183,9 +176,8 @@ public class UserServiceImpl implements UserService {
     // Список подписчиков текущего пользователя.
     @Transactional(readOnly = true)
     @Override
-    public List<UserDto> getAllUsersFollowers() {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
-        User user = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
+    public List<UserDto> getFollowersOfCurrentUser() {
+        User user = currentUser();
         if (!user.getFollowers().isEmpty()) {
             return userMapper.toListDto(user.getFollowers().stream().toList());
         }
@@ -193,26 +185,37 @@ public class UserServiceImpl implements UserService {
     }
 
     // Проверяет, что текущий пользователь — администратор.
-    public void checkAccessByAdmin() throws ForbiddenException {
-        String name = SecurityContextHolder.getContext().getAuthentication().getName();
+    public void checkAdminAccess() throws ForbiddenException {
+        String username = SecurityUtils.currentUsername();
         List<String> allNameAdmins = userRepository.getAllNameAdmins();
-        if (allNameAdmins.stream().noneMatch(x -> x.equals(name))) {
-            throw new ForbiddenException("Error: access denied!");
+        if (allNameAdmins.stream().noneMatch(x -> x.equals(username))) {
+            throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
     }
 
-    // Нельзя отправить заявку/дружить самому себе.
-    private void checkingTheRequestToYourself(User user, Long userIdRequest) {
-        if (user.getId().equals(userIdRequest)) {
-            throw new BadInputDataException("You can't send a request to yourself");
+    // Текущий (аутентифицированный) пользователь; 404, если его нет в БД.
+    private User currentUser() {
+        return userRepository.findByName(SecurityUtils.currentUsername()).orElseThrow(UserNotFoundException::new);
+    }
+
+    // Пользователь по id; 404, если не найден.
+    private User requireUser(Long userId) {
+        return userRepository.findById(userId).orElseThrow(UserNotFoundException::new);
+    }
+
+    // Нельзя отправить заявку/дружить/отписаться от самого себя.
+    private void checkNotSelfAction(User user, Long targetUserId) {
+        if (user.getId().equals(targetUserId)) {
+            throw new BadInputDataException("Нельзя отправить заявку самому себе");
         }
     }
 
-    // Заявка должна существовать, иначе принимать/отклонять нечего.
-    private void ifExistFriendRequestThenDeleteFriendRequest(User user, User userSendedRequest) {
-        if (user.getFriendRequests().contains(userSendedRequest)) {
-            user.deleteFriendRequest(userSendedRequest);
+    // Заявка должна существовать, иначе принимать/отклонять нечего:
+    // удаляет её и бросает 400, если заявки не было.
+    private void removeExistingFriendRequest(User recipient, User requester) {
+        if (recipient.getFriendRequests().contains(requester)) {
+            recipient.deleteFriendRequest(requester);
         } else
-            throw new BadInputDataException(String.format("You have not friend request from %s", userSendedRequest.getName()));
+            throw new BadInputDataException(String.format("Нет заявки в друзья от пользователя %s", requester.getName()));
     }
 }

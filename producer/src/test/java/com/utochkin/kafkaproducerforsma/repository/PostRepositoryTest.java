@@ -38,8 +38,10 @@ class PostRepositoryTest {
     private User user1;
     private User user2;
     private User user3;
+    private Post post0;
     private Post post1;
     private Post post2;
+    private Post savePost0;
     private Post savePost1;
     private Post savePost2;
 
@@ -73,6 +75,16 @@ class PostRepositoryTest {
                 .posts(new ArrayList<>())
                 .build();
 
+        // Собственный пост user1: лента включает посты самого пользователя
+        // вместе с постами его подписок.
+        post0 = Post.builder()
+                .createdAt(LocalDateTime.now().plusSeconds(15))
+                .description("Description 0")
+                .message("Message 0")
+                .imageName("UUID + Date + picture0.jpg")
+                .user(user1)
+                .build();
+
         post1 = Post.builder()
                 .createdAt(LocalDateTime.now())
                 .description("Description 1")
@@ -89,6 +101,7 @@ class PostRepositoryTest {
                 .user(user3)
                 .build();
 
+        user1.setPosts(List.of(post0));
         user2.setPosts(List.of(post1));
         user3.setPosts(List.of(post2));
         user2.addFollower(user1);
@@ -98,46 +111,50 @@ class PostRepositoryTest {
         userRepository.save(user1);
         userRepository.save(user2);
         userRepository.save(user3);
+        savePost0 = postRepository.save(post0);
         savePost1 = postRepository.save(post1);
         savePost2 = postRepository.save(post2);
     }
 
-    // Лента по возрастанию времени создания.
+    // Лента по возрастанию времени создания: собственный пост user1
+    // перемежается с постами подписок по времени создания.
     @Test
     void getLastPostsFollowersASC() {
-        Pageable paging = PageRequest.of(0, 2, Sort.by("created_at"));
+        Pageable paging = PageRequest.of(0, 3, Sort.by("created_at"));
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
 
-        Assertions.assertEquals(2, lastPostsFollowers.getTotalElements());
+        Assertions.assertEquals(3, lastPostsFollowers.getTotalElements());
         Assertions.assertEquals(content.get(0), savePost1);
-        Assertions.assertEquals(content.get(1), savePost2);
+        Assertions.assertEquals(content.get(1), savePost0);
+        Assertions.assertEquals(content.get(2), savePost2);
     }
 
 
     // Лента по убыванию времени создания.
     @Test
     void getLastPostsFollowersDESC() {
-        Pageable paging = PageRequest.of(0, 2, Sort.by("created_at").descending());
+        Pageable paging = PageRequest.of(0, 3, Sort.by("created_at").descending());
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
 
-        Assertions.assertEquals(2, lastPostsFollowers.getTotalElements());
+        Assertions.assertEquals(3, lastPostsFollowers.getTotalElements());
         Assertions.assertEquals(content.get(0), savePost2);
-        Assertions.assertEquals(content.get(1), savePost1);
+        Assertions.assertEquals(content.get(1), savePost0);
+        Assertions.assertEquals(content.get(2), savePost1);
     }
 
     // Вторая страница пуста, но totalElements сохраняется.
     @Test
     void getLastPostsFollowersPageWhereThereAreNoPosts() {
-        Pageable paging = PageRequest.of(1, 2, Sort.by("created_at"));
+        Pageable paging = PageRequest.of(2, 2, Sort.by("created_at"));
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
 
-        Assertions.assertEquals(2, lastPostsFollowers.getTotalElements());
+        Assertions.assertEquals(3, lastPostsFollowers.getTotalElements());
         Assertions.assertThrows(IndexOutOfBoundsException.class, () -> content.get(0));
     }
 
@@ -149,8 +166,40 @@ class PostRepositoryTest {
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
 
-        Assertions.assertEquals(2, lastPostsFollowers.getTotalElements());
+        Assertions.assertEquals(3, lastPostsFollowers.getTotalElements());
         Assertions.assertEquals(content.get(0), savePost1);
         Assertions.assertThrows(IndexOutOfBoundsException.class, () -> content.get(1));
+    }
+
+    // Без подписок лента показывает только собственные посты пользователя.
+    @Test
+    void getLastPostsFollowersWhenOnlyOwnPosts() {
+        User user4 = User.builder()
+                .name("MarinaRepo")
+                .password(passwordEncoder.encode("444"))
+                .email("marina.repo@test.local")
+                .role(Role.ROLE_USER)
+                .followers(new HashSet<>())
+                .posts(new ArrayList<>())
+                .build();
+
+        Post post3 = Post.builder()
+                .createdAt(LocalDateTime.now().plusSeconds(60))
+                .description("Description 3")
+                .message("Message 3")
+                .imageName("UUID + Date + picture3.jpg")
+                .user(user4)
+                .build();
+
+        user4.setPosts(List.of(post3));
+        userRepository.save(user4);
+        Post savePost3 = postRepository.save(post3);
+
+        Pageable paging = PageRequest.of(0, 3, Sort.by("created_at"));
+
+        Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user4.getId(), paging);
+
+        Assertions.assertEquals(1, lastPostsFollowers.getTotalElements());
+        Assertions.assertEquals(savePost3, lastPostsFollowers.getContent().get(0));
     }
 }

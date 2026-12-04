@@ -28,8 +28,7 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
     @Test
     void protectedEndpointWithoutTokenIsUnauthorized() throws Exception {
         MvcResult result = mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getIdUserByUsername")
-                        .param("username", "Sergey"))
+                        .get("/api/v1/users/id-by-username").param("username", "Sergey"))
                 .andReturn();
         Assertions.assertEquals(401, result.getResponse().getStatus());
     }
@@ -38,8 +37,7 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
     @Test
     void protectedEndpointWithGarbageTokenIsUnauthorized() throws Exception {
         MvcResult result = mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getIdUserByUsername")
-                        .param("username", "Sergey")
+                        .get("/api/v1/users/id-by-username").param("username", "Sergey")
                         .header("Authorization", "Bearer not-a-jwt"))
                 .andReturn();
         Assertions.assertEquals(401, result.getResponse().getStatus());
@@ -50,7 +48,7 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
     void adminEndpointWithUserTokenIsForbidden() throws Exception {
         String accessToken = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
         MvcResult result = mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsers")
+                        .get("/api/v1/users")
                         .header("Authorization", "Bearer " + accessToken))
                 .andReturn();
         Assertions.assertEquals(403, result.getResponse().getStatus());
@@ -61,7 +59,7 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
     void adminEndpointWithAdminTokenIsOk() throws Exception {
         String accessToken = tokenProvider.createAccessToken(4L, "Tom", Role.ROLE_ADMIN);
         MvcResult result = mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getAllUsers")
+                        .get("/api/v1/users")
                         .header("Authorization", "Bearer " + accessToken))
                 .andReturn();
         Assertions.assertEquals(200, result.getResponse().getStatus());
@@ -72,8 +70,7 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
     void protectedEndpointWithUserTokenIsOk() throws Exception {
         String accessToken = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
         MvcResult result = mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/user/getIdUserByUsername")
-                        .param("username", "Sergey")
+                        .get("/api/v1/users/id-by-username").param("username", "Sergey")
                         .header("Authorization", "Bearer " + accessToken))
                 .andReturn();
         Assertions.assertEquals(200, result.getResponse().getStatus());
