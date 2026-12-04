@@ -56,7 +56,7 @@ class AuthControllerTest {
     @MockBean
     private UserMapper userMapper;
     @MockBean
-    private MinioClient minioClient;
+    private MinioClient rustfsClient;
     @MockBean
     private PasswordEncoder passwordEncoder;
 

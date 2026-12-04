@@ -54,7 +54,7 @@ class PostControllerTest {
     @MockBean
     private JwtTokenProvider jwtTokenProvider;
     @MockBean
-    private MinioClient minioClient;
+    private MinioClient rustfsClient;
     @Autowired
     private WebApplicationContext context;
 

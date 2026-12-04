@@ -78,16 +78,21 @@ public class PostServiceImpl implements PostService {
         return postDto;
     }
 
-    // Изменение поста (только автор): новая картинка загружается, старая удаляется.
+    // Изменение поста (только автор): с новым файлом картинка заменяется,
+    // без файла — сохраняется прежняя (правка текста не стирает изображение).
     @CachePut(value = "PostService::getPost", key = "#postId")
     @Override
     public PostDto updatePost(Long postId, PostDto postDto, MultipartFile file) {
         Post oldPost = requireOwnedPost(postId);
         Post updatedPost = postMapper.toEntity(postDto);
-        updatedPost.setImageName(resolveImageName(file));
+        String updatedImageName = resolveImageName(file);
+        if (updatedImageName == null) {
+            updatedImageName = oldPost.getImageName();
+        }
+        updatedPost.setImageName(updatedImageName);
 
-        // Старая картинка удаляется только после успешной загрузки новой.
-        if (oldPost.getImageName() != null) {
+        // Старая картинка удаляется из хранилища только при замене на новую.
+        if (oldPost.getImageName() != null && !oldPost.getImageName().equals(updatedImageName)) {
             imageStorageService.deleteImage(oldPost.getImageName());
         }
         updatedPost.setId(postId);
@@ -159,7 +164,7 @@ public class PostServiceImpl implements PostService {
         }
         String fileName = imageStorageService.uploadImage(file);
         // Если транзакция откатится после загрузки — картинка останется
-        // «сиротой» в MinIO; чистим её в afterCompletion.
+        // «сиротой» в RustFS; чистим её в afterCompletion.
         registerImageCleanupOnRollback(fileName);
         return fileName;
     }
@@ -173,7 +178,7 @@ public class PostServiceImpl implements PostService {
         return postDto;
     }
 
-    // Свежая presigned-ссылка для одного поста: имя объекта в MinIO —
+    // Свежая presigned-ссылка для одного поста: имя объекта в RustFS —
     // единственный источник правды, ссылка протухает и не хранится в БД.
     private void refreshImageLink(PostDto postDto) {
         if (postDto.getImageName() != null) {
@@ -187,7 +192,7 @@ public class PostServiceImpl implements PostService {
     }
 
     // Компенсация «сироты» в хранилище: картинка загружается ДО коммита
-    // транзакции, и откат оставил бы её в MinIO навсегда. afterCompletion
+    // транзакции, и откат оставил бы её в RustFS навсегда. afterCompletion
     // вызывается в любом финале транзакции — удаляем файл только при откате.
     // Вне транзакции (юнит-тесты) файл остаётся как при старом поведении.
     private void registerImageCleanupOnRollback(String fileName) {

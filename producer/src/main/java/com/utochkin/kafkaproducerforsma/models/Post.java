@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 
 /**
  * Пост пользователя: описание, текст, картинка. О картинке хранится только
- * image_name (имя объекта в MinIO) — presigned-ссылка протухает, поэтому
+ * image_name (имя объекта в RustFS) — presigned-ссылка протухает, поэтому
  * генерируется заново при каждой выдаче (см. PostServiceImpl).
  */
 @NoArgsConstructor

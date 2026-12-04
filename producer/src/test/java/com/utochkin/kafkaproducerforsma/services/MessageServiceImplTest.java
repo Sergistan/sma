@@ -214,7 +214,7 @@ class MessageServiceImplTest {
         when(messageRepository.getLastMessageFromChat(1L)).thenReturn("Last msg");
 
         Assertions.assertEquals(new MessageDeleteIdRequest(1L, 1L, true),
-                messageService.deleteMessage(messageDeleteIdRequest, "Sergey"));
+                messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
         verify(messageRepository, times(1)).delete(message);
         verify(chatRepository, times(1)).save(chat);
     }
@@ -266,7 +266,7 @@ class MessageServiceImplTest {
         when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
 
         Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.deleteMessage(messageDeleteIdRequest, "Sergey"));
+                () -> messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
@@ -309,7 +309,7 @@ class MessageServiceImplTest {
         when(messageRepository.findById(1L)).thenReturn(Optional.empty());
 
         Assertions.assertThrows(MessageNotFoundException.class,
-                () -> messageService.deleteMessage(messageDeleteIdRequest, "Sergey"));
+                () -> messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
@@ -384,7 +384,7 @@ class MessageServiceImplTest {
         updateMessageDto.setSenderName(updateMessageDto.getSenderName());
 
         Assertions.assertEquals(new UpdateMessageDto(1L, chat.getId(), "Updated text", user1.getName(), true),
-                messageService.updateMessage(updateMessageDto, "Sergey"));
+                messageService.updateMessage(1L, updateMessageDto, "Sergey"));
         verify(messageRepository, times(1)).save(updateMessage);
     }
 
@@ -432,7 +432,7 @@ class MessageServiceImplTest {
         when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
 
         Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.updateMessage(updateMessageDto, "Sergey"));
+                () -> messageService.updateMessage(1L, updateMessageDto, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
     }
 
@@ -481,8 +481,130 @@ class MessageServiceImplTest {
         Assertions.assertFalse(chatDto.getUsers().contains(user1));
 
         Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.updateMessage(updateMessageDto, "Sergey"));
+                () -> messageService.updateMessage(1L, updateMessageDto, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
+    }
+
+    // Сообщение из чужого чата удалить нельзя, даже если оно своё: чат
+    // команды берётся из пути назначения, телу фрейма не доверяем.
+    // Сценарий: Sergey — участник чата 1, его старое сообщение осталось
+    // в чате 2; команда приходит в адрес /app/chats/1/messages/delete.
+    @Test
+    void deleteMessageFromAnotherChatRejected() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .messages(new ArrayList<>())
+                .chats(new HashSet<>())
+                .friends(new HashSet<>())
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .messages(new ArrayList<>())
+                .chats(new HashSet<>())
+                .friends(new HashSet<>())
+                .build();
+
+        Chat chat1 = Chat.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Last msg")
+                .users(Set.of(user1, user2))
+                .messages(new ArrayList<>())
+                .build();
+
+        Chat chat2 = Chat.builder()
+                .id(2L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Old msg")
+                .users(Set.of(user2))
+                .messages(new ArrayList<>())
+                .build();
+
+        ChatDto chatDto1 = new ChatDto(1L, chat1.getCreatedAt(), chat1.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
+
+        Message messageInChat2 = Message.builder()
+                .id(1L)
+                .chat(chat2)
+                .sentAt(LocalDateTime.now())
+                .text("Text")
+                .sender(user1)
+                .build();
+
+        // Тело фрейма «врёт»: idChat=2, хотя команда пришла в адрес чата 1.
+        MessageDeleteIdRequest messageDeleteIdRequest = MessageDeleteIdRequest.builder()
+                .idChat(2L)
+                .idMessage(1L)
+                .build();
+
+        when(userService.findByName("Sergey")).thenReturn(user1);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto1);
+        when(messageRepository.findById(1L)).thenReturn(Optional.of(messageInChat2));
+
+        Assertions.assertThrows(BadInputDataException.class,
+                () -> messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
+        verify(messageRepository, never()).delete(any(Message.class));
+        verify(chatRepository, never()).save(any(Chat.class));
+    }
+
+    // Редактирование сообщения из чужого чата отклоняется по тому же правилу.
+    @Test
+    void updateMessageFromAnotherChatRejected() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .messages(new ArrayList<>())
+                .chats(new HashSet<>())
+                .friends(new HashSet<>())
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .messages(new ArrayList<>())
+                .chats(new HashSet<>())
+                .friends(new HashSet<>())
+                .build();
+
+        Chat chat1 = Chat.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Last msg")
+                .users(Set.of(user1, user2))
+                .messages(new ArrayList<>())
+                .build();
+
+        Chat chat2 = Chat.builder()
+                .id(2L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Old msg")
+                .users(Set.of(user2))
+                .messages(new ArrayList<>())
+                .build();
+
+        ChatDto chatDto1 = new ChatDto(1L, chat1.getCreatedAt(), chat1.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
+
+        Message messageInChat2 = Message.builder()
+                .id(1L)
+                .chat(chat2)
+                .sentAt(LocalDateTime.now())
+                .text("Text")
+                .sender(user1)
+                .build();
+
+        // Тело «врёт»: chatId=2 при команде в адрес чата 1.
+        UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, 2L, "Updated text", user1.getName(), false);
+
+        when(userService.findByName("Sergey")).thenReturn(user1);
+        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto1);
+        when(messageRepository.findById(1L)).thenReturn(Optional.of(messageInChat2));
+
+        Assertions.assertThrows(BadInputDataException.class,
+                () -> messageService.updateMessage(1L, updateMessageDto, "Sergey"));
+        verify(messageRepository, never()).save(any(Message.class));
+        verify(chatRepository, never()).save(any(Chat.class));
     }
 
 }

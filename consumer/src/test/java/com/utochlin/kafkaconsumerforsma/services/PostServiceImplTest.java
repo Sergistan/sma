@@ -69,6 +69,7 @@ class PostServiceImplTest {
                 .description("Description 1")
                 .message("Message 1")
                 .authorName(user2.getName())
+                .eventId("event-1")
                 .build();
     }
 
@@ -101,6 +102,7 @@ class PostServiceImplTest {
         PostDto postDtoWithoutDate = PostDto.builder()
                 .description("Description")
                 .message("Message")
+                .eventId("event-1")
                 .build();
 
         Mockito.when(userRepository.findById(user2.getId())).thenReturn(Optional.of(user2));
@@ -170,17 +172,16 @@ class PostServiceImplTest {
         verify(javaMailSender, times(1)).send(any(SimpleMailMessage.class));
     }
 
-    // Событие без eventId (старый формат до outbox) — легаси-режим без дедупа.
+    // Событие без eventId (старый формат до outbox) больше не поддерживается:
+    // отклоняется целиком — ни маркера дедупа, ни писем.
     @Test
-    void nullEventIdSendsMailWithoutDedup() {
+    void nullEventIdSkipsMailing() {
         user2.setFollowers(Set.of(user1));
         postDto.setEventId(null);
-
-        Mockito.when(userRepository.findById(user2.getId())).thenReturn(Optional.of(user2));
 
         postService.notifySubscribersAboutPost(user2.getId(), postDto);
 
         verify(processedMessageRepository, never()).saveAndFlush(any());
-        verify(javaMailSender, times(1)).send(any(SimpleMailMessage.class));
+        verify(javaMailSender, never()).send(any(SimpleMailMessage.class));
     }
 }

@@ -76,13 +76,25 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
         Assertions.assertEquals(200, result.getResponse().getStatus());
     }
 
-    // Публичные пути не требуют токена: OpenAPI-контракт и health.
+    // Публичные пути не требуют токена: OpenAPI-контракт, Swagger UI и health.
     @Test
     void publicPathsAreAvailableWithoutToken() throws Exception {
         MvcResult apiDocs = mvc.perform(MockMvcRequestBuilders
                         .get("/v3/api-docs"))
                 .andReturn();
         Assertions.assertEquals(200, apiDocs.getResponse().getStatus());
+
+        // Входная точка Swagger: редирект на /swagger-ui/index.html. 401 значил бы,
+        // что она перекрыта security (паттерн /swagger-ui/** её не покрывает).
+        MvcResult swaggerUiRedirect = mvc.perform(MockMvcRequestBuilders
+                        .get("/swagger-ui.html"))
+                .andReturn();
+        Assertions.assertEquals(302, swaggerUiRedirect.getResponse().getStatus());
+
+        MvcResult swaggerUi = mvc.perform(MockMvcRequestBuilders
+                        .get("/swagger-ui/index.html"))
+                .andReturn();
+        Assertions.assertEquals(200, swaggerUi.getResponse().getStatus());
 
         MvcResult health = mvc.perform(MockMvcRequestBuilders
                         .get("/actuator/health"))

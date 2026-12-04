@@ -40,4 +40,8 @@ public interface ChatService {
 
     // Последнее сообщение без проверки доступа — для внутреннего пути.
     String getLastMessageUnchecked(Long chatId);
+
+    // Участник ли пользователь с таким именем чата — проверка
+    // WebSocket-подписки SUBSCRIBE /chat/{chatId}.
+    boolean isChatMember(Long chatId, String username);
 }

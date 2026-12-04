@@ -5,7 +5,7 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * Абстракция файлового хранилища картинок постов.
  * Бизнес-логика постов работает только с этим интерфейсом и не знает,
- * где физически лежат файлы (MinIO, локальный диск, S3 и т.д.).
+ * где физически лежат файлы (RustFS, локальный диск, S3 и т.д.).
  */
 public interface ImageStorageService {
 

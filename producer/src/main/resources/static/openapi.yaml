@@ -971,7 +971,7 @@ components:
           type: string
           description: Ссылка на загруженную картинку
           readOnly: true
-          example: http://localhost:9000/images/325c0226-8acb-41ad-a214-40ff773b35bc%3A%20%3C2024-01-11T16%3A35%3A05.852513900%3E%20image_name.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=minioadmin%2F20240111%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20240111T133505Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=ccdb4e6f980e323932d98dc5ae6ab6ba04925f7fb5fe113afa76b64df71bd92d
+          example: http://localhost:9000/images/325c0226-8acb-41ad-a214-40ff773b35bc%3A%20%3C2024-01-11T16%3A35%3A05.852513900%3E%20image_name.jpeg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=rustfsadmin%2F20240111%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20240111T133505Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=ccdb4e6f980e323932d98dc5ae6ab6ba04925f7fb5fe113afa76b64df71bd92d
         imageName:
           type: string
           description: Внутреннее имя объекта картинки в хранилище (сервер использует
@@ -993,7 +993,9 @@ components:
         eventId:
           type: string
           description: "Идентификатор события (UUID из outbox): по нему consumer о\
-            тличает повторы доставки от новых постов"
+            тличает повторы доставки от новых постов; назначается только сервер\
+            ом, в запросах игнорируется"
+          readOnly: true
           example: 7fa3c6f2-8dee-4eff-aa0b-48e4f4a4c0ef
       description: PostDto request/response
     ChatDto:

@@ -39,8 +39,8 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
     private PostServiceImpl postService;
     @Autowired
     private CacheManager cacheManager;
-    // Хранилище картинок подменено: тест про кэш, а не про MinIO
-    // (внешний публичный MinIO недоступен — тесты не должны от него зависеть).
+    // Хранилище картинок подменено: тест про кэш, а не про RustFS
+    // (внешнее публичное хранилище недоступно — тесты не должны от него зависеть).
     @MockBean
     private ImageStorageService imageStorageService;
     @Mock

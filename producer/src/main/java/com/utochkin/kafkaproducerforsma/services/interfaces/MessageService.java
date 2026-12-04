@@ -14,9 +14,11 @@ public interface MessageService {
     // Добавление сообщения в чат; чат и участник проверяются внутри.
     MessageDto addMessage(Long chatId, MessageDto messageDto, String senderName);
 
-    // Редактирование своего сообщения (только автор).
-    UpdateMessageDto updateMessage(UpdateMessageDto updateMessageDto, String senderName);
+    // Редактирование своего сообщения (только автор и только в чате
+    // сообщения: chatId берётся из пути назначения, а не из тела фрейма).
+    UpdateMessageDto updateMessage(Long chatId, UpdateMessageDto updateMessageDto, String senderName);
 
-    // Удаление своего сообщения (только автор).
-    MessageDeleteIdRequest deleteMessage(MessageDeleteIdRequest messageDeleteIdRequest, String senderName);
+    // Удаление своего сообщения (только автор и только в чате сообщения:
+    // chatId берётся из пути назначения, а не из тела фрейма).
+    MessageDeleteIdRequest deleteMessage(Long chatId, MessageDeleteIdRequest messageDeleteIdRequest, String senderName);
 }

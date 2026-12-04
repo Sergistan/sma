@@ -1,6 +1,7 @@
 package com.utochkin.kafkaproducerforsma.config;
 
 import com.utochkin.kafkaproducerforsma.security.AuthChannelInterceptor;
+import com.utochkin.kafkaproducerforsma.security.ChatSubscriptionInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
@@ -15,20 +16,25 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final AuthChannelInterceptor authChannelInterceptor;
+    private final ChatSubscriptionInterceptor chatSubscriptionInterceptor;
 
-    // Интерцептор проверяет JWT в STOMP-фрейме CONNECT: сообщения WebSocket
-    // не проходят через сервлетную цепочку безопасности (см. AppConfig).
+    // AuthChannelInterceptor проверяет JWT в STOMP-фрейме CONNECT (WebSocket
+    // не проходит через сервлетную цепочку безопасности, см. AppConfig).
+    // ChatSubscriptionInterceptor проверяет SUBSCRIBE /chat/{id}: читать чат
+    // могут только его участники.
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
-        registration.interceptors(authChannelInterceptor);
+        registration.interceptors(authChannelInterceptor, chatSubscriptionInterceptor);
     }
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
-        config.setApplicationDestinationPrefixes("/app"); //Сообщения STOMP,
-        // заголовок назначения которых начинается с /chat, направляются к @MessageMapping методам в @Controller классах
-        config.enableSimpleBroker("/chat"); // Используйте встроенный брокер сообщений для подписки
-        // и широковещательной рассылки и направляйте брокеру сообщения, заголовок назначения которых начинается с /chat
+        // /app — префикс адресации клиентских сообщений методам @MessageMapping;
+        // /chat — топики брокера (рассылка событий чата его участникам);
+        // /queue — персональные очереди (convertAndSendToUser): клиент
+        // подписывается на /user/queue/errors и получает ошибки своих команд.
+        config.setApplicationDestinationPrefixes("/app");
+        config.enableSimpleBroker("/chat", "/queue");
     }
 
     @Override

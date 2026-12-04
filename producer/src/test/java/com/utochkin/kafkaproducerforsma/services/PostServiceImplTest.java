@@ -39,7 +39,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * Юнит-тесты сервиса постов. Хранилище картинок подменяется моком
- * ImageStorageService, поэтому ни один тест не ходит в MinIO.
+ * ImageStorageService, поэтому ни один тест не ходит в RustFS.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -459,6 +459,75 @@ class PostServiceImplTest {
         verify(imageStorageService, never()).deleteImage(any());
         verify(postRepository, times(1)).save(updatePost);
         verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(updatePostDtoWithPicture));
+    }
+
+    // Апдейт без файла: прежняя картинка сохраняется (правка текста не
+    // стирает изображение), в хранилище ничего не загружается и не удаляется.
+    @Test
+    void updatePostWithoutFileKeepsOldImage() {
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(Collections.emptySet())
+                .followers(Collections.emptySet())
+                .posts(new ArrayList<>())
+                .build();
+
+        Post post = Post.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .description("New description")
+                .message("New message")
+                .imageName("UUID + Date + picture.jpg")
+                .user(user)
+                .build();
+
+        user.setPosts(List.of(post));
+
+        PostDto updatePostDto = PostDto.builder()
+                .description("Update description")
+                .message("Update message")
+                .build();
+
+        Post updatePost = Post.builder()
+                .description("Update description")
+                .message("Update message")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+
+        doReturn(user.getName()).when(authentication).getName();
+        doReturn(authentication).when(securityContext).getAuthentication();
+        SecurityContextHolder.setContext(securityContext);
+
+        when(postMapper.toEntity(updatePostDto)).thenReturn(updatePost);
+        when(imageStorageService.getPresignedUrl("UUID + Date + picture.jpg")).thenReturn(IMAGE_URL);
+
+        // Файла нет: imageName остаётся прежним.
+        updatePost.setImageName("UUID + Date + picture.jpg");
+        updatePost.setId(post.getId());
+        updatePost.setUser(post.getUser());
+
+        PostDto expectedDto = PostDto.builder()
+                .id(1L)
+                .createdAt(updatePost.getCreatedAt())
+                .description(updatePost.getDescription())
+                .message(updatePost.getMessage())
+                .imageName("UUID + Date + picture.jpg")
+                .imageLink(IMAGE_URL)
+                .build();
+
+        when(postMapper.toDto(updatePost)).thenReturn(expectedDto);
+
+        Assertions.assertEquals(expectedDto, postService.updatePost(post.getId(), updatePostDto, null));
+        verify(imageStorageService, never()).uploadImage(any());
+        verify(imageStorageService, never()).deleteImage(any());
+        verify(postRepository, times(1)).save(updatePost);
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(expectedDto));
     }
 
     // Удаление поста с картинкой: картинка удаляется вместе с постом.

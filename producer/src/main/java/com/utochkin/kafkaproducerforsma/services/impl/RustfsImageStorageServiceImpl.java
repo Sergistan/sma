@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.services.impl;
 
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
-import com.utochkin.kafkaproducerforsma.props.MinioProperties;
+import com.utochkin.kafkaproducerforsma.props.RustfsProperties;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import io.minio.BucketExistsArgs;
 import io.minio.GetPresignedObjectUrlArgs;
@@ -10,8 +10,8 @@ import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
 import io.minio.http.Method;
-import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -21,16 +21,26 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Реализация хранилища картинок на MinIO (S3-совместимое).
+ * Реализация хранилища картинок на S3 (RustFS, клиент — MinIO Java SDK).
  * Выделена из PostServiceImpl, чтобы сервис постов занимался только
  * бизнес-логикой (принцип единственной ответственности).
  */
 @Service
-@RequiredArgsConstructor
-public class MinioImageStorageServiceImpl implements ImageStorageService {
+public class RustfsImageStorageServiceImpl implements ImageStorageService {
 
-    private final MinioClient minioClient;
-    private final MinioProperties minioProperties;
+    private final MinioClient rustfsClient;
+    // Клиент с внешним endpoint: подписывает presigned-ссылки адресом,
+    // который открывает браузер пользователя с хоста.
+    private final MinioClient presignRustfsClient;
+    private final RustfsProperties rustfsProperties;
+
+    public RustfsImageStorageServiceImpl(@Qualifier("rustfsClient") MinioClient rustfsClient,
+                                         @Qualifier("presignRustfsClient") MinioClient presignRustfsClient,
+                                         RustfsProperties rustfsProperties) {
+        this.rustfsClient = rustfsClient;
+        this.presignRustfsClient = presignRustfsClient;
+        this.rustfsProperties = rustfsProperties;
+    }
 
     @Override
     public String uploadImage(MultipartFile file) {
@@ -84,12 +94,12 @@ public class MinioImageStorageServiceImpl implements ImageStorageService {
 
     @SneakyThrows
     private void createBucket() {
-        boolean found = minioClient.bucketExists(BucketExistsArgs.builder()
-                .bucket(minioProperties.getBucket())
+        boolean found = rustfsClient.bucketExists(BucketExistsArgs.builder()
+                .bucket(rustfsProperties.getBucket())
                 .build());
         if (!found) {
-            minioClient.makeBucket(MakeBucketArgs.builder()
-                    .bucket(minioProperties.getBucket())
+            rustfsClient.makeBucket(MakeBucketArgs.builder()
+                    .bucket(rustfsProperties.getBucket())
                     .build());
         }
     }
@@ -103,29 +113,30 @@ public class MinioImageStorageServiceImpl implements ImageStorageService {
     @SneakyThrows
     private void saveImage(final InputStream inputStream,
                            final String fileName) {
-        minioClient.putObject(PutObjectArgs.builder()
+        rustfsClient.putObject(PutObjectArgs.builder()
                 .stream(inputStream, inputStream.available(), -1)
-                .bucket(minioProperties.getBucket())
+                .bucket(rustfsProperties.getBucket())
                 .object(fileName)
                 .build());
     }
 
     // Presigned-ссылка живёт ограниченное время — хранить её в БД бессрочно
-    // нельзя, ссылка протухнет (известный долг проекта).
+    // нельзя, ссылка протухнет (известный долг проекта). Подписывается
+    // внешним адресом хранилища, чтобы ссылка открывалась с хоста.
     @SneakyThrows
     private String getUrlImage(String fileName) {
-        return minioClient.getPresignedObjectUrl(
+        return presignRustfsClient.getPresignedObjectUrl(
                 GetPresignedObjectUrlArgs.builder()
                         .method(Method.GET)
-                        .bucket(minioProperties.getBucket())
+                        .bucket(rustfsProperties.getBucket())
                         .object(fileName)
                         .build());
     }
 
     @SneakyThrows
     private void removeImage(String fileName) {
-        minioClient.removeObject(RemoveObjectArgs.builder()
-                .bucket(minioProperties.getBucket())
+        rustfsClient.removeObject(RemoveObjectArgs.builder()
+                .bucket(rustfsProperties.getBucket())
                 .object(fileName)
                 .build());
     }

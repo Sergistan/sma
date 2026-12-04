@@ -51,33 +51,36 @@ public class MessageServiceImpl implements MessageService {
         return messageMapper.toMessageDto(message);
     }
 
-    // Удалять сообщение может только его автор: запись сначала загружается из БД,
-    // и владелец проверяется до каких-либо изменений.
+    // Удалять сообщение может только его автор и только из чата, в адрес
+    // которого пришла команда: chatId берётся из пути назначения
+    // (@DestinationVariable), а не из тела фрейма — иначе участник одного
+    // чата мог бы удалить своё старое сообщение в чужом чате.
     @Override
-    public MessageDeleteIdRequest deleteMessage(MessageDeleteIdRequest messageDeleteIdRequest, String senderName) {
-        User sender = requireChatParticipant(senderName, messageDeleteIdRequest.getIdChat());
+    public MessageDeleteIdRequest deleteMessage(Long chatId, MessageDeleteIdRequest messageDeleteIdRequest, String senderName) {
+        User sender = requireChatParticipant(senderName, chatId);
 
-        Message message = requireOwnedMessage(messageDeleteIdRequest.getIdMessage(), sender);
+        Message message = requireOwnedMessage(messageDeleteIdRequest.getIdMessage(), sender, chatId);
 
         messageRepository.delete(message);
 
-        refreshLastMessageAtChat(messageDeleteIdRequest.getIdChat());
+        refreshLastMessageAtChat(chatId);
 
         log.info("Message with id = {} deleted.", messageDeleteIdRequest.getIdMessage());
-        return new MessageDeleteIdRequest(messageDeleteIdRequest.getIdMessage(), messageDeleteIdRequest.getIdChat(), true);
+        return new MessageDeleteIdRequest(messageDeleteIdRequest.getIdMessage(), chatId, true);
     }
 
-    // Редактировать сообщение может только его автор.
+    // Редактировать сообщение может только его автор и только в чате
+    // сообщения (chatId из пути назначения, не из тела фрейма).
     @Override
-    public UpdateMessageDto updateMessage(UpdateMessageDto updateMessageDto, String senderName) {
-        User sender = requireChatParticipant(senderName, updateMessageDto.getChatId());
+    public UpdateMessageDto updateMessage(Long chatId, UpdateMessageDto updateMessageDto, String senderName) {
+        User sender = requireChatParticipant(senderName, chatId);
 
-        Message message = requireOwnedMessage(updateMessageDto.getId(), sender);
+        Message message = requireOwnedMessage(updateMessageDto.getId(), sender, chatId);
 
         Message updatedMessage = messageMapper.update(message, updateMessageDto);
         messageRepository.save(updatedMessage);
 
-        refreshLastMessageAtChat(updateMessageDto.getChatId());
+        refreshLastMessageAtChat(chatId);
 
         log.info("Message with id = {} updated.", updatedMessage.getId());
         UpdateMessageDto updatedMessageDto = messageMapper.toUpdateMessageDto(updatedMessage);
@@ -101,9 +104,15 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
-    // Сообщение по id с проверкой, что указанный пользователь — его автор.
-    private Message requireOwnedMessage(Long messageId, User sender) {
+    // Сообщение по id с двумя проверками до любых изменений: оно принадлежит
+    // чату, в адрес которого пришла команда (chatId из пути), и указанный
+    // пользователь — его автор. Сообщения «сироты» (чат уже удалён) и
+    // сообщения чужих чатов отклоняются.
+    private Message requireOwnedMessage(Long messageId, User sender, Long chatId) {
         Message message = messageRepository.findById(messageId).orElseThrow(MessageNotFoundException::new);
+        if (message.getChat() == null || !message.getChat().getId().equals(chatId)) {
+            throw new BadInputDataException("Сообщение не принадлежит этому чату");
+        }
         if (message.getSender() == null || !message.getSender().getName().equals(sender.getName())) {
             throw new BadInputDataException("Отправитель не является автором сообщения");
         }

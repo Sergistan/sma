@@ -61,6 +61,11 @@ public class KafkaOutboxRelay {
     // проходе.
     private void send(OutboxMessage message) {
         PostDto postDto = deserialize(message);
+        // Битый payload уже помечен отправленным — пустое событие без eventId
+        // в Kafka не публикуем.
+        if (postDto == null) {
+            return;
+        }
         try {
             kafkaTemplate.send(message.getTopic(), message.getMessageKey(), postDto)
                     .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
@@ -85,7 +90,7 @@ public class KafkaOutboxRelay {
             log.error("Outbox event {} has unparsable payload, skipping: {}", message.getEventId(), e.getMessage());
             message.setSentAt(LocalDateTime.now());
             outboxMessageRepository.save(message);
-            return PostDto.builder().build();
+            return null;
         }
     }
 }

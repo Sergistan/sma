@@ -48,8 +48,13 @@ public class PostServiceImpl implements PostService {
     @Override
     @Transactional
     public void notifySubscribersAboutPost(Long authorId, PostDto postDto) {
-        // События без eventId (старый формат до outbox) не дедупим.
-        if (postDto.getEventId() != null && !tryMarkProcessed(postDto.getEventId())) {
+        // Событие обязано иметь eventId (старый формат без eventId из
+        // producer'а до outbox больше не поддерживается).
+        if (postDto.getEventId() == null) {
+            log.warn("Post event without eventId (old format) skipped, authorId = {}", authorId);
+            return;
+        }
+        if (!tryMarkProcessed(postDto.getEventId())) {
             log.info("Duplicate post notification skipped, eventId = {}", postDto.getEventId());
             return;
         }

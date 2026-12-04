@@ -5,7 +5,7 @@ networks:
 volumes:
   db-data:
     driver: local
-  minio-data:
+  rustfs-data:
     driver: local
   cache:
     driver: local
@@ -31,7 +31,7 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-      minio:
+      rustfs:
         condition: service_healthy
     env_file:
       - .env
@@ -43,9 +43,11 @@ services:
       SPRING_LIQUIBASE_USER: ${POSTGRES_USERNAME}
       SPRING_LIQUIBASE_PASSWORD: ${POSTGRES_PASSWORD}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
-      # Внутри docker-сети producer ходит в MinIO по имени сервиса,
-      # а не по адресу из .env (он предназначен для запуска с хоста).
-      MINIO_URL: http://minio:9000
+      # Внутри docker-сети producer ходит в RustFS по имени сервиса
+      # (url из .env предназначен для запуска с хоста), а presigned-ссылки
+      # подписывает на внешний адрес — чтобы их открывал браузер с хоста.
+      RUSTFS_URL: http://rustfs:9000
+      RUSTFS_PUBLIC_URL: http://localhost:9000
       TZ: Europe/Moscow
     ports:
       - '8080:8080'
@@ -131,27 +133,32 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    # MinIO убрал open-source-релизы: dl.min.io отдаёт 410, docker.io/minio/minio
-    # и quay.io/minio/minio удалены. Используем замороженный bitnami-образ —
-    # это тот же MinIO-сервер (SDK и presigned-URL работают без изменений кода).
-    image: bitnamilegacy/minio:2025.7.23-debian-12-r5
-    container_name: minio
+  rustfs:
+    # RustFS — S3-совместимое хранилище (Rust, Apache 2.0, активно
+    # развивается). S3-API на :9000 (producer ходит через S3-клиент),
+    # веб-консоль на :9001.
+    image: rustfs/rustfs:1.0.5
+    container_name: rustfs
     networks:
       - app-network
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY}
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_OBS_LOGGER_LEVEL: error
       TZ: Europe/Moscow
+    command: /data
     ports:
-      # API (producer ходит сюда) и веб-консоль (внутри — :9001,
-      # снаружи 9090, т.к. 9001 занят kafdrop).
       - '9000:9000'
+      # Веб-консоль RustFS: внутри :9001, снаружи 9090, т.к. 9001 на хосте
+      # занят kafdrop. Логин/пароль — RUSTFS_ACCESS_KEY/RUSTFS_SECRET_KEY из .env.
       - '9090:9001'
     volumes:
-      - minio-data:/data
+      - rustfs-data:/data
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "sh", "-ec", "curl -fsS http://localhost:9000/health"]
       interval: 10s
       timeout: 5s
       retries: 5

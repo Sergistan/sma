@@ -168,6 +168,14 @@ public class ChatServiceImpl implements ChatService {
         return chatMapper.toListDto(chatRepository.findAll(pageable).getContent());
     }
 
+    // Участник ли пользователь чата — проверка WebSocket-подписки
+    // (ChatSubscriptionInterceptor): одним SQL, без загрузки сущностей.
+    @Transactional(readOnly = true)
+    @Override
+    public boolean isChatMember(Long chatId, String username) {
+        return chatRepository.isChatMember(chatId, username);
+    }
+
     // Проверяет, что текущий пользователь — участник чата; возвращает чат.
     private Chat requireChatMember(Long chatId) throws ForbiddenException, ChatNotFoundException {
         Chat chat = requireChat(chatId);

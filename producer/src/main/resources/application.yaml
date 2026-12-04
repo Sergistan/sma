@@ -46,11 +46,16 @@ spring:
     enabled: true
 server:
   port: 8080
-minio:
-  bucket: ${MINIO_BUCKET}
-  url: ${MINIO_URL}
-  accessKey: ${MINIO_ACCESS_KEY}
-  secretKey: ${MINIO_SECRET_KEY}
+rustfs:
+  # Dev-дефолты соответствуют локальному docker-стеку; в compose и .env
+  # значения переопределяются переменными окружения.
+  bucket: ${RUSTFS_BUCKET:images}
+  url: ${RUSTFS_URL:http://localhost:9000}
+  # Внешний адрес хранилища для presigned-ссылок (по умолчанию — локальный
+  # docker-порт, проброшенный на хост).
+  public-url: ${RUSTFS_PUBLIC_URL:http://localhost:9000}
+  accessKey: ${RUSTFS_ACCESS_KEY:rustfsadmin}
+  secretKey: ${RUSTFS_SECRET_KEY:rustfsadmin}
 springdoc:
   override-with-generic-response: false
 

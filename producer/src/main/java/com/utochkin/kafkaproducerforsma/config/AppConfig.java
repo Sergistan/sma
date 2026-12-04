@@ -14,6 +14,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -28,11 +29,15 @@ import java.util.List;
 /**
  * Конфигурация безопасности и общих бинов producer'а: OpenAPI, PasswordEncoder,
  * AuthenticationManager и цепочка security-фильтров с JWT.
- * MinIO вынесен в MinioConfig, кэш (Redis) настраивается автоматически
+ * RustFS вынесен в RustfsConfig, кэш (Redis) настраивается автоматически
  * через spring.cache.type=redis.
  */
 @Configuration
 @EnableWebSecurity
+// Включает @PreAuthorize на контроллерах: без этой аннотации Spring
+// Security 6 метод-безопасность молча не применяет, и защиту держали бы
+// только URL-правила filterChain и проверки в сервисах.
+@EnableMethodSecurity
 public class AppConfig {
 
     // Спецификация OpenAPI с описанием Bearer-авторизации для Swagger UI.
@@ -119,10 +124,12 @@ public class AppConfig {
                 .authorizeHttpRequests(configurer ->
                         // /v3/api-docs.yaml отдельно: слэш-паттерн /v3/api-docs/**
                         // не покрывает вариант с расширением .yaml.
+                        // /swagger-ui.html — входной редирект на /swagger-ui/index.html:
+                        // паттерн /swagger-ui/** его тоже не покрывает (путь без слэша).
                         // Списки всех постов/пользователей/чатов — только ADMIN.
                         // Правила привязаны к HTTP-методу: POST /api/v1/posts
                         // (создание поста) остаётся доступным обычным пользователям.
-                        configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/actuator/health", "/swagger-ui/**", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-resources/*")
+                        configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/actuator/health", "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-resources/*")
                                 .permitAll()
                                 .requestMatchers(HttpMethod.GET, "/api/v1/posts").hasRole("ADMIN")
                                 .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
