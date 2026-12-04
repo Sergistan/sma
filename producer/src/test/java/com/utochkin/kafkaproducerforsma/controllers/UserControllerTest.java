@@ -235,7 +235,7 @@ class UserControllerTest {
 
         List<UserDto> userDtoList = List.of(userDto1, userDto2);
 
-        when(userService.getAllUsers()).thenReturn(userDtoList);
+        when(userService.getAllUsers(any())).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/user/getAllUsers"))
@@ -266,7 +266,7 @@ class UserControllerTest {
 
         List<UserDto> userDtoList = List.of(userDto1, userDto2);
 
-        when(userService.getAllUsers()).thenReturn(userDtoList);
+        when(userService.getAllUsers(any())).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/user/getAllUsers"))

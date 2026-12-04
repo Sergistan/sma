@@ -33,7 +33,8 @@ public class BaseSpringTestFull {
             .withCommand("redis-server", "--requirepass", "testpassword")
             .withExposedPorts(6379);
     static KafkaTemplate<Long, Object> kafkaTemplate;
-    static Consumer<Long, String> kafkaConsumer;
+    // protected: outbox-тест читает консьюмер напрямую (поиск записи по eventId).
+    protected static Consumer<Long, String> kafkaConsumer;
 
     // Читает одно сообщение из топика (используется тестами продюсера и листенера).
     protected ConsumerRecord<Long, String> readOutboundMessage(String outboundTopic) {

@@ -21,13 +21,12 @@ create table if not exists posts
     id          bigserial primary key,
     description varchar(255) not null,
     message     varchar(255) not null,
-    image_link  varchar(512) unique,
     image_name  varchar(255) unique,
     created_at  timestamp,
     user_id     bigserial    references users (id) on delete set null
 );
-insert into posts (id,description, message, image_link, image_name, created_at, user_id)
-VALUES (1,'New description', 'New message', null, null, '2024-03-19 16:58', 1);
+insert into posts (id,description, message, image_name, created_at, user_id)
+VALUES (1,'New description', 'New message', null, '2024-03-19 16:58', 1);
 create table if not exists chats
 (
     id           bigserial primary key,

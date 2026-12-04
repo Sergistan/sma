@@ -431,7 +431,7 @@ class PostControllerTest {
                 .authorName("Ilya")
                 .build();
 
-        when(postService.getAllPosts()).thenReturn(List.of(postDto1, postDto2));
+        when(postService.getAllPosts(any())).thenReturn(List.of(postDto1, postDto2));
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/post/getAllPosts"))
@@ -476,7 +476,7 @@ class PostControllerTest {
                 .authorName("Ilya")
                 .build();
 
-        when(postService.getAllPosts()).thenReturn(List.of(postDto1, postDto2));
+        when(postService.getAllPosts(any())).thenReturn(List.of(postDto1, postDto2));
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/post/getAllPosts"))

@@ -115,7 +115,11 @@ public class PostController {
             @ApiResponse(responseCode = "404", description = "Not found", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Not forbidden", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getAllPosts() {
-        return new ResponseEntity<>(postService.getAllPosts(), HttpStatus.OK);
+    public ResponseEntity<?> getAllPosts(@NotNull @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                         @NotNull @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество постов на странице") int size) {
+        // Сортировка — по СВОЙСТВУ сущности (createdAt), не по имени колонки:
+        // findAll(Pageable) не нативный и резолвит имена свойств.
+        Pageable paging = PageRequest.of(page, size, Sort.by("createdAt").descending());
+        return new ResponseEntity<>(postService.getAllPosts(paging), HttpStatus.OK);
     }
 }

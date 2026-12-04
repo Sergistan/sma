@@ -8,8 +8,9 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * Пост пользователя: описание, текст, картинка (имя в хранилище + presigned-ссылка).
- * imageLink — временная ссылка, поэтому хранить её бессрочно нельзя.
+ * Пост пользователя: описание, текст, картинка. О картинке хранится только
+ * image_name (имя объекта в MinIO) — presigned-ссылка протухает, поэтому
+ * генерируется заново при каждой выдаче (см. PostServiceImpl).
  */
 @NoArgsConstructor
 @AllArgsConstructor
@@ -30,9 +31,7 @@ public class Post implements Serializable {
     @Column(name = "message")
     private String message;
 
-    @Column(name = "image_link", length = 512)
-    private String imageLink;
-
+    // Стабильное имя объекта в хранилище (UUID + исходное имя файла).
     @Column(name = "image_name")
     private String imageName;
 

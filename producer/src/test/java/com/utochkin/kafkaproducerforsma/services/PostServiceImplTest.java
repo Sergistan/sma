@@ -107,7 +107,6 @@ class PostServiceImplTest {
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
         post.setImageName(IMAGE_NAME);
-        post.setImageLink(IMAGE_URL);
         post.setUser(user);
 
         PostDto postDtoWithPicture = PostDto.builder()
@@ -160,7 +159,6 @@ class PostServiceImplTest {
         when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
 
         post.setImageName(null);
-        post.setImageLink(null);
         post.setUser(user);
 
         PostDto postDtoWithPicture = PostDto.builder()
@@ -243,7 +241,6 @@ class PostServiceImplTest {
                 .description("New description")
                 .message("New message")
                 .imageName(IMAGE_NAME)
-                .imageLink(IMAGE_URL)
                 .user(user)
                 .build();
 
@@ -255,11 +252,13 @@ class PostServiceImplTest {
                 .description(post.getDescription())
                 .message(post.getMessage())
                 .imageName(post.getImageName())
-                .imageLink(post.getImageLink())
+                .imageLink(IMAGE_URL)
                 .authorName(post.getUser().getName())
                 .build();
 
         when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        // Ссылка протухает и в БД не хранится: getPost выдаёт свежую по imageName.
+        when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
         when(postMapper.toDto(post)).thenReturn(postDto);
 
@@ -294,7 +293,6 @@ class PostServiceImplTest {
                 .description("New description")
                 .message("New message")
                 .imageName("UUID + Date + picture.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture.jpg")
                 .user(user)
                 .build();
 
@@ -325,7 +323,6 @@ class PostServiceImplTest {
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
         updatePost.setImageName(IMAGE_NAME);
-        updatePost.setImageLink(IMAGE_URL);
 
         updatePost.setId(post.getId());
         updatePost.setUser(post.getUser());
@@ -370,7 +367,6 @@ class PostServiceImplTest {
                 .description("New description")
                 .message("New message")
                 .imageName("UUID + Date + picture.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture.jpg")
                 .user(user2)
                 .build();
 
@@ -413,7 +409,6 @@ class PostServiceImplTest {
                 .description("New description")
                 .message("New message")
                 .imageName(null)
-                .imageLink(null)
                 .user(user)
                 .build();
 
@@ -444,7 +439,6 @@ class PostServiceImplTest {
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
         updatePost.setImageName(IMAGE_NAME);
-        updatePost.setImageLink(IMAGE_URL);
 
         updatePost.setId(post.getId());
         updatePost.setUser(post.getUser());
@@ -487,7 +481,6 @@ class PostServiceImplTest {
                 .description("New description")
                 .message("New message")
                 .imageName("UUID + Date + picture.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture.jpg")
                 .user(user)
                 .build();
 
@@ -527,7 +520,6 @@ class PostServiceImplTest {
                 .description("New description")
                 .message("New message")
                 .imageName(null)
-                .imageLink(null)
                 .user(user)
                 .build();
 
@@ -576,7 +568,6 @@ class PostServiceImplTest {
                 .description("Description 1")
                 .message("Message 1")
                 .imageName("UUID + Date + picture1.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture1.jpg")
                 .user(user2)
                 .build();
 
@@ -586,7 +577,6 @@ class PostServiceImplTest {
                 .description("Description 1")
                 .message("Message 2")
                 .imageName("UUID + Date + picture2.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture2.jpg")
                 .user(user3)
                 .build();
 
@@ -601,7 +591,7 @@ class PostServiceImplTest {
                 .description(post1.getDescription())
                 .message(post1.getMessage())
                 .imageName(post1.getImageName())
-                .imageLink(post1.getImageLink())
+                .imageLink("http://localhost:9000/images/UUID_Date_picture1.jpg")
                 .authorName(post1.getUser().getName())
                 .build();
 
@@ -611,7 +601,7 @@ class PostServiceImplTest {
                 .description(post2.getDescription())
                 .message(post2.getMessage())
                 .imageName(post2.getImageName())
-                .imageLink(post2.getImageLink())
+                .imageLink("http://localhost:9000/images/UUID_Date_picture2.jpg")
                 .authorName(post2.getUser().getName())
                 .build();
 
@@ -626,6 +616,12 @@ class PostServiceImplTest {
         when(pageRequest.getSort()).thenReturn(Sort.by("created_at"));
 
         Page<Post> lastPostsFollowers = new PageImpl<>(List.of(post1, post2));
+
+        // Свежие presigned-ссылки генерируются при выдаче ленты.
+        when(imageStorageService.getPresignedUrl("UUID + Date + picture1.jpg"))
+                .thenReturn("http://localhost:9000/images/UUID_Date_picture1.jpg");
+        when(imageStorageService.getPresignedUrl("UUID + Date + picture2.jpg"))
+                .thenReturn("http://localhost:9000/images/UUID_Date_picture2.jpg");
 
         when(postRepository.getLastPostsFollowers(user1.getId(), pageRequest)).thenReturn(lastPostsFollowers);
 
@@ -681,7 +677,6 @@ class PostServiceImplTest {
                 .description("New description")
                 .message("New message")
                 .imageName("UUID + Date + picture.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture.jpg")
                 .user(user1)
                 .build();
 
@@ -699,7 +694,7 @@ class PostServiceImplTest {
                 .description(post.getDescription())
                 .message(post.getMessage())
                 .imageName(post.getImageName())
-                .imageLink(post.getImageLink())
+                .imageLink("http://localhost:9000/images/UUID_Date_picture.jpg")
                 .build();
 
         doReturn(user2.getName()).when(authentication).getName();
@@ -707,10 +702,13 @@ class PostServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
-        when(postRepository.findAll()).thenReturn(List.of(post));
+        when(postRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(post)));
         when(postMapper.toListDto(List.of(post))).thenReturn(List.of(postDto));
+        // Свежая presigned-ссылка генерируется при выдаче (колонки в БД нет).
+        when(imageStorageService.getPresignedUrl("UUID + Date + picture.jpg"))
+                .thenReturn("http://localhost:9000/images/UUID_Date_picture.jpg");
 
-        Assertions.assertEquals(List.of(postDto), postService.getAllPosts());
+        Assertions.assertEquals(List.of(postDto), postService.getAllPosts(PageRequest.of(0, 10)));
     }
 
     // Не-администратор не может читать все посты -> ForbiddenException.
@@ -735,7 +733,7 @@ class PostServiceImplTest {
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
 
         // Не-администратор не может читать все посты.
-        Assertions.assertThrows(ForbiddenException.class, () -> postService.getAllPosts());
+        Assertions.assertThrows(ForbiddenException.class, () -> postService.getAllPosts(PageRequest.of(0, 10)));
     }
 
 }

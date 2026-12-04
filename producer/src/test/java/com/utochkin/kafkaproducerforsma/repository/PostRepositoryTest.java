@@ -78,7 +78,6 @@ class PostRepositoryTest {
                 .description("Description 1")
                 .message("Message 1")
                 .imageName("UUID + Date + picture1.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture1.jpg")
                 .user(user2)
                 .build();
 
@@ -87,7 +86,6 @@ class PostRepositoryTest {
                 .description("Description 1")
                 .message("Message 2")
                 .imageName("UUID + Date + picture2.jpg")
-                .imageLink("http://localhost:9000/images/UUID_Date_picture2.jpg")
                 .user(user3)
                 .build();
 

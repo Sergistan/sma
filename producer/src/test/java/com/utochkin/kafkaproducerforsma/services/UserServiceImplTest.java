@@ -19,6 +19,8 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -741,10 +743,10 @@ class UserServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
-        when(userRepository.findAll()).thenReturn(List.of(user1));
+        when(userRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(user1)));
         when(userMapper.toListDto(List.of(user1))).thenReturn(List.of(userDto1));
 
-        Assertions.assertEquals(List.of(userDto1), userService.getAllUsers());
+        Assertions.assertEquals(List.of(userDto1), userService.getAllUsers(PageRequest.of(0, 10)));
     }
 
     @Test
@@ -770,7 +772,7 @@ class UserServiceImplTest {
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
 
-        Assertions.assertThrows(ForbiddenException.class, () -> userService.getAllUsers());
+        Assertions.assertThrows(ForbiddenException.class, () -> userService.getAllUsers(PageRequest.of(0, 10)));
     }
 
     @Test
@@ -787,10 +789,10 @@ class UserServiceImplTest {
         SecurityContextHolder.setContext(securityContext);
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
-        when(userRepository.findAll()).thenReturn(Collections.emptyList());
+        when(userRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(Collections.emptyList()));
         when(userMapper.toListDto(Collections.emptyList())).thenReturn(Collections.emptyList());
 
-        Assertions.assertEquals(Collections.emptyList(), userService.getAllUsers());
+        Assertions.assertEquals(Collections.emptyList(), userService.getAllUsers(PageRequest.of(0, 10)));
     }
 
     @Test

@@ -15,6 +15,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -119,8 +122,10 @@ public class ChatController {
             @ApiResponse(responseCode = "404", description = "Not found", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Not forbidden", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getAllChats() {
-        return new ResponseEntity<>(chatService.getAllChats(), HttpStatus.OK);
+    public ResponseEntity<?> getAllChats(@NotNull @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                         @NotNull @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество чатов на странице") int size) {
+        Pageable paging = PageRequest.of(page, size, Sort.by("id").ascending());
+        return new ResponseEntity<>(chatService.getAllChats(paging), HttpStatus.OK);
     }
 
     @GetMapping("/getAllMessagesInChat")

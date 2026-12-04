@@ -3,6 +3,7 @@ package com.utochkin.kafkaproducerforsma.services.interfaces;
 
 import com.utochkin.kafkaproducerforsma.dto.ChatDto;
 import com.utochkin.kafkaproducerforsma.dto.MessageDto;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
@@ -28,8 +29,8 @@ public interface ChatService {
     // Последнее сообщение чата (только для участников).
     String getLastMessage (Long chatId);
 
-    // Все чаты (только ADMIN).
-    List<ChatDto> getAllChats();
+    // Все чаты (только ADMIN), постранично.
+    List<ChatDto> getAllChats(Pageable pageable);
 
     // История сообщений чата (только для участников).
     List<MessageDto> getAllMessagesInChat(Long chatId);

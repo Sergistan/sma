@@ -436,7 +436,7 @@ class ChatControllerTest {
         ChatDto chatDto1 = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg1", user1.getId(), user2.getId(), Set.of(user1, user2));
         ChatDto chatDto2 = new ChatDto(2L, LocalDateTime.parse("2024-03-20T16:58:22.014357700"), "Msg2", user2.getId(), user3.getId(), Set.of(user2, user3));
 
-        when(chatService.getAllChats()).thenReturn(List.of(chatDto1, chatDto2));
+        when(chatService.getAllChats(any())).thenReturn(List.of(chatDto1, chatDto2));
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chat/getAllChats"))
@@ -475,7 +475,7 @@ class ChatControllerTest {
         ChatDto chatDto1 = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg1", user1.getId(), user2.getId(), Set.of(user1, user2));
         ChatDto chatDto2 = new ChatDto(2L, LocalDateTime.parse("2024-03-20T16:58:22.014357700"), "Msg2", user2.getId(), user3.getId(), Set.of(user2, user3));
 
-        when(chatService.getAllChats()).thenReturn(List.of(chatDto1, chatDto2));
+        when(chatService.getAllChats(any())).thenReturn(List.of(chatDto1, chatDto2));
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chat/getAllChats"))

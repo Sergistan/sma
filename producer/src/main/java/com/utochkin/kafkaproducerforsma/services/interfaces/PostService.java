@@ -27,6 +27,6 @@ public interface PostService {
     // Лента активности: посты пользователей, на которых подписан текущий.
     List<PostDto> getFeedUser(Pageable paging);
 
-    // Все посты (только ADMIN).
-    List <PostDto> getAllPosts ();
+    // Все посты (только ADMIN), постранично.
+    List<PostDto> getAllPosts(Pageable pageable);
 }

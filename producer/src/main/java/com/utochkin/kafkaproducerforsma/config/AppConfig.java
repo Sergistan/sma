@@ -116,7 +116,9 @@ public class AppConfig {
                 // аутентифицируется интерцептором AuthChannelInterceptor на CONNECT.
                 // /actuator/health открыт, чтобы Docker HEALTHCHECK мог проверять приложение.
                 .authorizeHttpRequests(configurer ->
-                        configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/actuator/health", "/swagger-ui/**", "/v3/api-docs/**", "/swagger-resources/*")
+                        // /v3/api-docs.yaml отдельно: слэш-паттерн /v3/api-docs/**
+                        // не покрывает вариант с расширением .yaml.
+                        configurer.requestMatchers("/api/v1/auth/**", "/start/**", "/ws/**", "/actuator/health", "/swagger-ui/**", "/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-resources/*")
                                 .permitAll()
                                 .requestMatchers("/api/v1/post/getAllPosts").hasRole("ADMIN")
                                 .requestMatchers("/api/v1/user/getAllUsers").hasRole("ADMIN")

@@ -3,6 +3,7 @@ package com.utochkin.kafkaproducerforsma.services;
 import com.utochkin.common.dto.PostDto;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
+import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.mockito.Mock;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.mock.web.MockMultipartFile;
@@ -26,7 +28,9 @@ import java.nio.file.Paths;
 import java.util.Objects;
 
 import static org.junit.Assert.*;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.when;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class PostServiceCachingTest extends BaseSpringTestFull {
@@ -35,6 +39,10 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
     private PostServiceImpl postService;
     @Autowired
     private CacheManager cacheManager;
+    // Хранилище картинок подменено: тест про кэш, а не про MinIO
+    // (внешний публичный MinIO недоступен — тесты не должны от него зависеть).
+    @MockBean
+    private ImageStorageService imageStorageService;
     @Mock
     private SecurityContext securityContext;
     @Mock
@@ -99,6 +107,11 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
         byte[] content = Files.readAllBytes(path);
 
         MultipartFile multipartFile = new MockMultipartFile(name, originalFileName, contentType, content);
+
+        // Мок хранилища: uploadImage возвращает имя, presigned-ссылка — адрес.
+        when(imageStorageService.uploadImage(multipartFile)).thenReturn("cache-test-image");
+        when(imageStorageService.getPresignedUrl(anyString()))
+                .thenReturn("http://localhost:9000/images/cache-test-image");
 
         PostDto postDto = postService.updatePost(1111L, updatePostDto, multipartFile);
 

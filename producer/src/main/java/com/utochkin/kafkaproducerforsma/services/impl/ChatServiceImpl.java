@@ -16,6 +16,7 @@ import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -178,12 +179,12 @@ public class ChatServiceImpl implements ChatService {
         return messageMapper.toListDto(messageRepository.getAllMessagesInChat(chatId));
     }
 
-    // Все чаты: только для администратора.
+    // Все чаты: только для администратора, постранично.
     @Transactional(readOnly = true)
     @Override
-    public List<ChatDto> getAllChats() {
+    public List<ChatDto> getAllChats(Pageable pageable) {
         checkAccessByAdmin();
-        return chatMapper.toListDto(chatRepository.findAll());
+        return chatMapper.toListDto(chatRepository.findAll(pageable).getContent());
     }
 
     // Проверяет, что текущий пользователь — участник чата.

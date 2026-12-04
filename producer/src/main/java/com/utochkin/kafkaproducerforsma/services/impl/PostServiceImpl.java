@@ -23,6 +23,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -31,6 +33,9 @@ import java.util.List;
  * Сервис постов: CRUD, лента подписок, картинки в объектном хранилище
  * (через ImageStorageService). События о постах пишутся в outbox в той же
  * транзакции — их доставкой в Kafka занимается KafkaOutboxRelay.
+ * Presigned-ссылки на картинки не хранятся: они протухают, поэтому при
+ * каждой выдаче поста генерируется свежая (подпись HMAC локальная, без
+ * сетевого вызова — операция дешёвая).
  */
 @Service
 @RequiredArgsConstructor
@@ -60,16 +65,19 @@ public class PostServiceImpl implements PostService {
 
         if (file == null) {
             createdPost.setImageName(null);
-            createdPost.setImageLink(null);
         } else {
             String fileName = imageStorageService.uploadImage(file);
             createdPost.setImageName(fileName);
-            createdPost.setImageLink(imageStorageService.getPresignedUrl(fileName));
+            // Если транзакция откатится после загрузки — картинка останется
+            // «сиротой» в MinIO; чистим её в afterCompletion.
+            registerImageCleanupOnRollback(fileName);
         }
 
         createdPost.setUser(user);
         postRepository.save(createdPost);
         PostDto savedPostDto = postMapper.toDto(createdPost);
+        // Свежая presigned-ссылка — в ответ, в Kafka-событие (для письма) и в кэш.
+        refreshImageLink(savedPostDto);
 
         // Событие пишется в outbox той же транзакцией, что и пост: атомарно.
         outboxService.append(topicNotification, user.getId(), savedPostDto);
@@ -78,12 +86,15 @@ public class PostServiceImpl implements PostService {
     }
 
     // Чтение поста по id; результат кэшируется в Redis на 1 час.
+    // Кэш живёт меньше срока presigned-ссылки (7 дней) — протухание исключено.
     @Transactional(readOnly = true)
     @Cacheable(value = "PostService::getPost", key = "#postId")
     @Override
     public PostDto getPost(Long postId) {
         Post post = postRepository.findById(postId).orElseThrow(PostNotFoundException::new);
-        return postMapper.toDto(post);
+        PostDto postDto = postMapper.toDto(post);
+        refreshImageLink(postDto);
+        return postDto;
     }
 
     // Изменение поста (только автор): новая картинка загружается, старая удаляется.
@@ -95,11 +106,10 @@ public class PostServiceImpl implements PostService {
 
         if (file == null) {
             updatePost.setImageName(null);
-            updatePost.setImageLink(null);
         } else {
             String fileName = imageStorageService.uploadImage(file);
-            updatePost.setImageLink(imageStorageService.getPresignedUrl(fileName));
             updatePost.setImageName(fileName);
+            registerImageCleanupOnRollback(fileName);
         }
 
         // Старая картинка удаляется только после успешной загрузки новой.
@@ -110,6 +120,7 @@ public class PostServiceImpl implements PostService {
         updatePost.setUser(post.getUser());
         postRepository.save(updatePost);
         PostDto updatedPostDto = postMapper.toDto(updatePost);
+        refreshImageLink(updatedPostDto);
 
         outboxService.append(topicNotification, post.getUser().getId(), updatedPostDto);
 
@@ -135,16 +146,19 @@ public class PostServiceImpl implements PostService {
         String name = SecurityContextHolder.getContext().getAuthentication().getName();
         User user = userRepository.findByName(name).orElseThrow(UserNotFoundException::new);
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user.getId(), pageable);
-        List<Post> content = lastPostsFollowers.getContent();
-        return postMapper.toListDto(content);
+        List<PostDto> result = postMapper.toListDto(lastPostsFollowers.getContent());
+        refreshImageLinks(result);
+        return result;
     }
 
-    // Все посты всех пользователей (только администратор).
+    // Все посты всех пользователей (только администратор), постранично.
     @Transactional(readOnly = true)
     @Override
-    public List<PostDto> getAllPosts() {
+    public List<PostDto> getAllPosts(Pageable pageable) {
         checkAccessByAdmin();
-        return postMapper.toListDto(postRepository.findAll());
+        List<PostDto> result = postMapper.toListDto(postRepository.findAll(pageable).getContent());
+        refreshImageLinks(result);
+        return result;
     }
 
     // Пост может менять только его автор.
@@ -163,5 +177,36 @@ public class PostServiceImpl implements PostService {
         if (allNameAdmins.stream().noneMatch(x -> x.equals(name))) {
             throw new ForbiddenException("Error: access denied!");
         }
+    }
+
+    // Свежая presigned-ссылка для одного поста: имя объекта в MinIO —
+    // единственный источник правды, ссылка протухает и не хранится в БД.
+    private void refreshImageLink(PostDto postDto) {
+        if (postDto.getImageName() != null) {
+            postDto.setImageLink(imageStorageService.getPresignedUrl(postDto.getImageName()));
+        }
+    }
+
+    // То же для списка постов (лента, все посты).
+    private void refreshImageLinks(List<PostDto> posts) {
+        posts.forEach(this::refreshImageLink);
+    }
+
+    // Компенсация «сироты» в хранилище: картинка загружается ДО коммита
+    // транзакции, и откат оставил бы её в MinIO навсегда. afterCompletion
+    // вызывается в любом финале транзакции — удаляем файл только при откате.
+    // Вне транзакции (юнит-тесты) файл остаётся как при старом поведении.
+    private void registerImageCleanupOnRollback(String fileName) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                    imageStorageService.deleteImage(fileName);
+                }
+            }
+        });
     }
 }

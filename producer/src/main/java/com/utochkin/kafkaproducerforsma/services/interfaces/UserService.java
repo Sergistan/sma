@@ -3,6 +3,7 @@ package com.utochkin.kafkaproducerforsma.services.interfaces;
 
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
 import com.utochkin.kafkaproducerforsma.models.User;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
@@ -35,8 +36,8 @@ public interface UserService {
     // Удаление из друзей; чат между ними удаляется.
     Long deleteFriend(Long userIdDeleted);
 
-    // Все пользователи (только ADMIN).
-    List<UserDto> getAllUsers();
+    // Все пользователи (только ADMIN), постранично.
+    List<UserDto> getAllUsers(Pageable pageable);
 
     // Id пользователя по имени.
     Long getIdUser(String username);

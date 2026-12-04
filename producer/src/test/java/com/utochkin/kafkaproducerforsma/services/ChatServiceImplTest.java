@@ -26,6 +26,8 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -889,11 +891,11 @@ class ChatServiceImplTest {
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of(user4.getName()));
 
-        when(chatRepository.findAll()).thenReturn(List.of(chat1, chat2));
+        when(chatRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(chat1, chat2)));
 
         when(chatMapper.toListDto(List.of(chat1, chat2))).thenReturn(List.of(chatDto1, chatDto2));
 
-        Assertions.assertEquals(List.of(chatDto1, chatDto2), chatService.getAllChats());
+        Assertions.assertEquals(List.of(chatDto1, chatDto2), chatService.getAllChats(PageRequest.of(0, 10)));
     }
 
     @Test
@@ -924,6 +926,6 @@ class ChatServiceImplTest {
 
         when(userRepository.getAllNameAdmins()).thenReturn(List.of("Tom"));
 
-        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllChats());
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllChats(PageRequest.of(0, 10)));
     }
 }

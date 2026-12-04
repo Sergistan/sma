@@ -30,7 +30,11 @@ spring:
   jpa:
     hibernate:
       ddl-auto: none
-    show-sql: true
+    # open-in-view: false — сессия Hibernate не тянется в слой веб-рендера:
+    # все ленивые ассоциации читаются внутри @Transactional-сервисов, а DTO
+    # на контроллер отдают уже собранными (Spring сам предупреждает об OV).
+    open-in-view: false
+    show-sql: false
     properties:
       hibernate:
         # Анти-N+1: ленивые ассоциации (author у постов, sender у сообщений,

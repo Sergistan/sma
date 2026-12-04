@@ -13,6 +13,7 @@ import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -151,12 +152,12 @@ public class UserServiceImpl implements UserService {
         return user.getId();
     }
 
-    // Все пользователи: только для администратора.
+    // Все пользователи: только для администратора, постранично.
     @Transactional(readOnly = true)
     @Override
-    public List<UserDto> getAllUsers() {
+    public List<UserDto> getAllUsers(Pageable pageable) {
         checkAccessByAdmin();
-        return userMapper.toListDto(userRepository.findAll());
+        return userMapper.toListDto(userRepository.findAll(pageable).getContent());
     }
 
     // Ищет id пользователя по имени.

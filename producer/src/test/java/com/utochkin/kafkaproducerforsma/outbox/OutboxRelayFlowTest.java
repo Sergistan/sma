@@ -8,8 +8,7 @@ import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import com.utochkin.kafkaproducerforsma.dto.UserDto;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +17,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -80,10 +81,28 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
         Assertions.assertTrue(sent.isPresent());
         Assertions.assertNotNull(sent.get().getSentAt(), "relay must mark the record as sent");
 
-        ConsumerRecord<Long, String> record = readOutboundMessage(TOPIC);
+        // В топике могут оказаться записи других тестов того же прогона —
+        // ищем именно свою, по eventId.
+        ConsumerRecord<Long, String> record = awaitRecordByEventId(TOPIC, message.getEventId());
         Assertions.assertEquals(userId, record.key());
         Assertions.assertTrue(record.value().contains(message.getEventId()));
         Assertions.assertTrue(record.value().contains("outbox description"));
+    }
+
+    // Poll-читает топик до 10 секунд и возвращает запись, содержащую eventId.
+    // getSingleRecord не подходит: он требует, чтобы в топике была ровно
+    // одна запись, и падает, если туда успела попасть чужая.
+    private ConsumerRecord<Long, String> awaitRecordByEventId(String topic, String eventId) {
+        kafkaConsumer.subscribe(List.of(topic));
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < deadline) {
+            for (ConsumerRecord<Long, String> record : kafkaConsumer.poll(Duration.ofSeconds(1))) {
+                if (record.value().contains(eventId)) {
+                    return record;
+                }
+            }
+        }
+        throw new AssertionError("record with eventId " + eventId + " not found in topic " + topic);
     }
 
     // Чистим за собой: пост, юзера и все outbox-записи теста.

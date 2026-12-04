@@ -1,0 +1,95 @@
+package com.utochkin.kafkaproducerforsma.security;
+
+import com.utochkin.kafkaproducerforsma.models.Role;
+import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+
+/**
+ * Интеграционная матрица безопасности: проверяет правила AppConfig на
+ * настоящем фильтре JWT и настоящих данных (пользователи из liquibase-сидов).
+ * Проверяемые правила: аноним -> 401, USER на админ-эндпоинте -> 403,
+ * ADMIN -> 200, публичные пути (swagger, health) открыты без токена.
+ */
+@AutoConfigureMockMvc
+public class SecurityMatrixTest extends BaseSpringTestFull {
+
+    @Autowired
+    private MockMvc mvc;
+    @Autowired
+    private JwtTokenProvider tokenProvider;
+
+    // Защищённый эндпоинт без токена -> 401 (запрос остаётся анонимным).
+    @Test
+    void protectedEndpointWithoutTokenIsUnauthorized() throws Exception {
+        MvcResult result = mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/user/getIdUserByUsername")
+                        .param("username", "Sergey"))
+                .andReturn();
+        Assertions.assertEquals(401, result.getResponse().getStatus());
+    }
+
+    // Мусор в Bearer-токене не роняет запрос: он тоже остаётся анонимным -> 401.
+    @Test
+    void protectedEndpointWithGarbageTokenIsUnauthorized() throws Exception {
+        MvcResult result = mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/user/getIdUserByUsername")
+                        .param("username", "Sergey")
+                        .header("Authorization", "Bearer not-a-jwt"))
+                .andReturn();
+        Assertions.assertEquals(401, result.getResponse().getStatus());
+    }
+
+    // Роль USER на админ-эндпоинте -> 403.
+    @Test
+    void adminEndpointWithUserTokenIsForbidden() throws Exception {
+        String accessToken = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
+        MvcResult result = mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/user/getAllUsers")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andReturn();
+        Assertions.assertEquals(403, result.getResponse().getStatus());
+    }
+
+    // Роль ADMIN на админ-эндпоинте -> 200.
+    @Test
+    void adminEndpointWithAdminTokenIsOk() throws Exception {
+        String accessToken = tokenProvider.createAccessToken(4L, "Tom", Role.ROLE_ADMIN);
+        MvcResult result = mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/user/getAllUsers")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andReturn();
+        Assertions.assertEquals(200, result.getResponse().getStatus());
+    }
+
+    // Обычный пользователь со своим токеном проходит на защищённый эндпоинт.
+    @Test
+    void protectedEndpointWithUserTokenIsOk() throws Exception {
+        String accessToken = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
+        MvcResult result = mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/user/getIdUserByUsername")
+                        .param("username", "Sergey")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andReturn();
+        Assertions.assertEquals(200, result.getResponse().getStatus());
+    }
+
+    // Публичные пути не требуют токена: OpenAPI-контракт и health.
+    @Test
+    void publicPathsAreAvailableWithoutToken() throws Exception {
+        MvcResult apiDocs = mvc.perform(MockMvcRequestBuilders
+                        .get("/v3/api-docs"))
+                .andReturn();
+        Assertions.assertEquals(200, apiDocs.getResponse().getStatus());
+
+        MvcResult health = mvc.perform(MockMvcRequestBuilders
+                        .get("/actuator/health"))
+                .andReturn();
+        Assertions.assertEquals(200, health.getResponse().getStatus());
+    }
+}

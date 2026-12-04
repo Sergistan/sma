@@ -8,9 +8,9 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * Пост пользователя (копия модели producer): описание, текст,
- * картинка (имя в хранилище + presigned-ссылка).
- * imageLink — временная ссылка, поэтому хранить её бессрочно нельзя.
+ * Пост пользователя (копия модели producer): описание, текст, картинка.
+ * О картинке хранится только image_name; presigned-ссылка приходит в
+ * PostDto из Kafka и в письмах не переживает доставку — так и задумано.
  */
 @NoArgsConstructor
 @AllArgsConstructor
@@ -33,11 +33,6 @@ public class Post implements Serializable {
     // Основной текст поста.
     @Column(name = "message")
     private String message;
-
-    // Presigned-ссылка на картинку: генерируется заново при чтении,
-    // в БД хранится только как кеш (протухает).
-    @Column(name = "image_link", length = 512)
-    private String imageLink;
 
     // Имя объекта в MinIO — стабильный идентификатор картинки.
     @Column(name = "image_name")
