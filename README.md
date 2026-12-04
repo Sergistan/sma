@@ -1,88 +1,301 @@
-# [Pet-проект “Social Media API (SMA)”](https://github.com/Sergistan/sma)
+# [Pet-проект «Social Media API (SMA)»](https://github.com/Sergistan/sma)
 
 ## Описание
 
-Social Media API предоставляет собой RESTful API для социальной медиа платформы позволяющей пользователям регистрироваться, 
-входить в систему, создавать посты, переписываться в чате, подписываться на других пользователей, добавлять в друзья других пользователей, получать свою ленту 
-активности и уведомления по почте о новых постах 
-по [заранее описанной спецификации](https://github.com/Sergistan/producer/blob/main/src/main/resources/static/openapi.yaml).
+Social Media API — RESTful API социальной сети (Swagger UI, аутентификация — JWT): пользователь регистрируется и логинится, создаёт посты с картинками (хранятся в S3-хранилище RustFS), подписывается на авторов и собирает ленту активности, дружит и переписывается в приватных чатах (REST + WebSocket), получает письма о новых постах подписчиков на email.
 
-Проект разделен на два подпроекта: [SMA-producer](https://github.com/Sergistan/producer) и [SMA-consumer](https://github.com/Sergistan/consumer) для взаимодействия через брокер сообщений Kafka.
+Проект — состоит из трёх Gradle-модулей: **producer** (REST API + WebSocket, :8080), **consumer** (email-рассылка, :8081) и **common** (общий контракт `PostDto`). Модули связаны только через Kafka; события публикуются паттерном Transactional Outbox и обрабатываются идемпотентно — «пост создан, а письмо потерялось» здесь невозможно в принципе.
+
+### Схема проекта:
+
+```mermaid
+flowchart TB
+    Client["Клиент<br/>Swagger UI, JWT Bearer"] --> PROD["producer :8080<br/>REST API, WebSocket-чат,<br/>JWT (access/refresh),<br/>кэш постов в Redis"]
+    PROD --> PG[("PostgreSQL — общая БД сервисов<br/>users, posts, chats, messages,<br/>friends/followers,<br/>outbox_messages, processed_messages")]
+    PROD --> R[("Redis<br/>кэш getPost (TTL 1 ч)")]
+    PROD --> S3[("RustFS (S3)<br/>картинки постов<br/>(presigned-ссылки)")]
+    PROD -->|"OutboxRelay: каждые 5 с,<br/>FOR UPDATE SKIP LOCKED"| KFK{{"Kafka<br/>topic-notification-user<br/>(3 партиции)"}}
+    KFK -.->|"сбой после ретраев"| DLT["topic-notification-user.DLT<br/>мёртвая очередь"]
+    KFK --> CONS["consumer :8081<br/>рассылка писем подписчикам,<br/>дедупликация по eventId"]
+    CONS --> PG
+    CONS --> MAIL["SMTP Яндекс"]
+
+    subgraph INFRA["Инфраструктура (docker compose)"]
+        ZK["Zookeeper :2181"] --- KFK
+        KDROP["Kafdrop :9001<br/>UI для Kafka"] --- KFK
+        PGA["pgAdmin :5050"]
+    end
+```
+
+### Что передаётся по связям схемы (легенда)
+
+| Связь | Что ходит |
+|---|---|
+| Client → producer | REST: register/login/refresh (permitAll), посты, дружба, чаты — с JWT; WebSocket `/ws` (STOMP): подписка `/chat/{chatId}` (только участникам), отправка `/app/chats/{chatId}/messages[/update\|/delete]`, персональные ошибки — `/user/queue/errors` — чат двух друзей |
+| producer → PostgreSQL | общая БД: бизнес-данные + `outbox_messages` **в одной транзакции** |
+| producer → Redis | кэш `getPost` (TTL 1 час — меньше срока presigned-ссылки) |
+| producer → RustFS | upload/delete картинок; presigned-URL генерируется при каждой выдаче |
+| OutboxRelay → Kafka | PostDto (JSON), ключ — id автора, заголовок события — `eventId` (UUID) |
+| Kafka → consumer | `ConsumerRecord<Long, PostDto>`; повторы доставки при ребалансе — дедуп по `eventId` |
+| consumer → PostgreSQL | общая БД: `users`/`followers` (email'ы адресатов рассылки) + маркеры `processed_messages` (идемпотентность) |
+| consumer → SMTP | письма подписчикам автора о новом посте |
+| Kafka → DLT | сообщения, не обработанные после ретраев (ErrorHandlingDeserializer + backoff) |
+
+### Поток события о новом посте (Transactional Outbox)
+
+```mermaid
+sequenceDiagram
+    participant C as Клиент
+    participant P as producer
+    participant DB as PostgreSQL
+    participant R as OutboxRelay (@Scheduled)
+    participant K as Kafka
+    participant CO as consumer
+    participant M as SMTP Яндекс
+    C->>P: POST /api/v1/posts (+картинка)
+    P->>DB: INSERT posts + INSERT outbox_messages (одна транзакция)
+    P-->>C: 201 Created (PostDto с eventId)
+    R->>DB: SELECT ... WHERE sent_at IS NULL FOR UPDATE SKIP LOCKED
+    R->>K: send(topic, authorId, PostDto)
+    R->>DB: UPDATE sent_at = now()
+    K->>CO: ConsumerRecord
+    CO->>CO: eventId уже в processed_messages? -> skip (повтор доставки)
+    CO->>M: письма подписчикам автора (сбой одного адресата не мешает остальным)
+```
+
+### Чат по WebSocket (STOMP, producer :8080)
+
+Чат приватный, ровно на двоих друзей, создаётся и читается через REST (`POST /api/v1/chats`, `GET /api/v1/chats/{chatId}/messages`); живой обмен — по WebSocket (`/ws`, SockJS + STOMP). JWT передаётся в STOMP-заголовке CONNECT и проверяется `AuthChannelInterceptor` (refresh как access не пройдёт), отправитель берётся из Principal — подменить его из тела сообщения нельзя. Подписка `SUBSCRIBE /chat/{chatId}` проверяется `ChatSubscriptionInterceptor` по составу участников: посторонний не может даже читать чужой чат. Удалить/изменить сообщение может только его автор и только в том чате, в адрес которого пришла команда: `chatId` берётся из пути назначения, а не из тела фрейма (участие и принадлежность сообщения чату проверяются до любых изменений). Отказы (подписка или команда отклонена) приходят отправителю персонально в `/user/queue/errors` и показываются на странице — сообщения не «пропадают молча».
+
+```mermaid
+sequenceDiagram
+    participant A as Пользователь A (start.html)
+    participant B as Пользователь B (start.html)
+    participant P as producer :8080
+    participant DB as PostgreSQL
+
+    Note over A,B: чат {chatId} уже создан через REST (только друзья, max 2 участника)
+    A->>P: POST /api/v1/auth/login → accessToken
+    A->>P: SockJS /ws + STOMP CONNECT (заголовок Authorization: Bearer accessToken)
+    P->>P: AuthChannelInterceptor: валидация access-токена → Principal STOMP-сессии
+    A->>P: SUBSCRIBE /chat/{chatId} (ChatSubscriptionInterceptor: только участники, иначе отказ в /user/queue/errors)
+    B->>P: login + CONNECT + SUBSCRIBE /chat/{chatId} (те же шаги)
+    A->>P: SEND /app/chats/{chatId}/messages {text}
+    P->>DB: INSERT message (sender из Principal, проверка членства) + chat.lastMessage
+    P-->>A: MESSAGE /chat/{chatId} (MessageDto — эхо с серверным id)
+    P-->>B: MESSAGE /chat/{chatId} (MessageDto)
+    B->>P: SEND /app/chats/{chatId}/messages/update | /messages/delete
+    P->>DB: UPDATE | DELETE message (только автор и только сообщение этого чата)
+    P-->>A: MESSAGE /chat/{chatId} (isUpdated / isDeleted)
+    P-->>B: MESSAGE /chat/{chatId} (isUpdated / isDeleted)
+```
+
+### Работа чата
+
+![Схема1](images/chat1.png)
+
+![Схема2](images/chat2.png)
+
+### Порты и контейнеры (сводная таблица по docker-compose.yaml)
+
+| Компонент | Контейнер | Порт на хосте | Хранилище / примечание |
+|---|---|---|---|
+| producer | KafkaProducer-for-SMA | **8080** | REST API + Swagger UI + WebSocket; БД в postgres, кэш в Redis, картинки в RustFS |
+| consumer | KafkaConsumer-for-SMA | **8081** | Kafka-листенер + SMTP-рассылка; группа `sma-consumer-group` |
+| PostgreSQL | postgres | — (внутри сети :5432) | Общая БД producer и consumer; всю схему (включая `processed_messages`) создаёт Liquibase producer'а |
+| pgAdmin | pgadmin | 5050 | Веб-UI для БД |
+| Redis | redis | 6379 | Кэш постов (пароль из `.env`) |
+| Kafka | kafka | 9092 (хост) / 29092 (сеть) | `topic-notification-user` + DLT, retention 7 дней |
+| Kafdrop | kafdrop | 9001 | Веб-UI для Kafka (топики, сообщения, группы) |
+| Zookeeper | zookeeper | 2181 | Координация Kafka-брокера |
+| RustFS | rustfs | 9000 (API) / 9090 (консоль) | S3-хранилище картинок, бакет `images` из `.env`; веб-консоль — `http://localhost:9090/rustfs/console` |
+
+---
+
+## Быстрый старт: запуск всего проекта через Docker Compose
+
+Весь стек (producer + consumer + PostgreSQL + Kafka + Redis + RustFS + UI) поднимается одной командой.
+
+### Предварительные требования
+
+- **Docker Desktop** (Windows с WSL2) или **Docker Engine + compose plugin** (Linux/macOS) — запущен;
+- **6+ ГБ RAM** свободно для стека;
+- свободные порты из таблицы выше (особенно 8080, 8081, 9092, 9000);
+- для сборки из исходников — **JDK 17+** и Gradle Wrapper (`./gradlew`), для Jenkins-агента — JDK 21 (tool `Java21`).
+
+### Шаг 1 — файл `.env`
+
+В корне проекта создайте `.env` по шаблону ниже (значения — свои; файл игнорируется git и не покидает вашу машину):
+
+```properties
+POSTGRES_USERNAME=postgres
+POSTGRES_PASSWORD=<пароль БД>
+POSTGRES_DB_NAME=<имя БД>
+
+JWT_SECRET=<секрет ≥ 32 байт, base64>
+
+REDIS_PASSWORD=<пароль Redis>
+
+RUSTFS_BUCKET=images
+RUSTFS_URL=http://localhost:9000        # для запуска с хоста; в compose подменяется на http://rustfs:9000
+RUSTFS_PUBLIC_URL=http://localhost:9000 # внешний адрес для presigned-ссылок (должен открываться браузером)
+RUSTFS_ACCESS_KEY=<логин RustFS — S3 и веб-консоль>
+RUSTFS_SECRET_KEY=<пароль RustFS>
+
+MAIL_YANDEX_USERNAME=<почта Яндекс>
+MAIL_YANDEX_PASSWORD=<пароль приложения>
+
+KAFKA_BOOTSTRAP_SERVERS=kafka:29092
+PGADMIN_DEFAULT_EMAIL=<email>
+PGADMIN_DEFAULT_PASSWORD=<пароль>
+PGADMIN_LISTEN_PORT=5050
+```
+
+Без валидных кредов Яндекс-почты consumer продолжит работать: события Kafka не теряются, письма просто не отправятся.
+
+### Шаг 2 — запуск
+
+```bash
+docker compose up -d
+```
+
+При первом запуске Docker соберёт образы producer/consumer (Gradle bootJar внутри multi-stage Dockerfile) — 5–15 минут; повторные запуски — 1–3 минуты. Liquibase применит схему (включая `outbox_messages`, `processed_messages`) при старте producer.
+
+### Шаг 3 — дождаться готовности
+
+```bash
+docker compose ps        # все контейнеры healthy
+curl http://localhost:8080/actuator/health
+```
+
+### Шаг 4 — убедиться, что всё работает
+
+Логин `Sergey` / `111` (сид Liquibase; ещё есть Ilya/222, Alina/333, Tom/444 — ADMIN) → создать пост → через ~5 секунд релей доставит событие в Kafka, consumer напишет письмо подписчикам автора (у Sergey подписчик — Ilya).
+
+### Эндпоинты Swagger
+
+![Схема3](images/openapi_1.png)
+
+![Схема4](images/openapi_2.png)
+
+### Веб-интерфейсы для работы и наблюдения
+
+| Интерфейс | Адрес | Логин / пароль | Что смотреть |
+|---|---|---|---|
+| **Swagger UI** (главная рабочая точка) | http://localhost:8080/swagger-ui.html | кнопка Authorize: JWT из `/api/v1/auth/login` | Все эндпоинты API |
+| Стартовая страница чата (WebSocket) | http://localhost:8080/start | — | Чат двух друзей |
+| Kafdrop | http://localhost:9001 | — | Топик `topic-notification-user`, DLT, группы |
+| RustFS Console | http://localhost:9090/rustfs/console | из `.env` (`RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY`) | Бакет `images` — картинки постов, объекты, статистика |
+| pgAdmin | http://localhost:5050 | из `.env` | Таблицы, `outbox_messages` (sent_at), `processed_messages` |
+| Actuator | http://localhost:8080/actuator/health | — | Health producer/consumer |
+
+### Управление стеком
+
+```bash
+docker compose stop                        # остановить (данные в volume сохранятся)
+docker compose up -d                       # запустить снова
+docker compose logs -f producer_app        # логи одного сервиса
+docker compose up -d --build producer_app  # пересобрать и перезапустить один сервис
+docker compose down                        # убрать контейнеры (volumes сохраняются)
+docker compose down -v                     # СНОС С ДАННЫМИ!
+```
+
+### Частые проблемы (troubleshooting)
+
+| Симптом | Причина и решение |
+|---|---|
+| `port is already allocated` | Порт занят локальными приложениями (наружу публикуются 8080, 8081, 6379 — часто локальный Redis, 9092, 9000, 9090, 9001, 2181, 5050). PostgreSQL на хост не публикуется — конфликта с локальным 5432 нет. Освободите порт или поменяйте маппинг слева в docker-compose.yaml |
+| Письма не приходят | Креды Яндекс-почты в `.env` (нужен «пароль приложения»); смотреть `docker compose logs consumer_app` |
+| Картинки в постах не открываются | RustFS: проверить контейнер `rustfs` и бакет `images` в консоли `http://localhost:9090/rustfs/console`; presigned-ссылка живёт 7 дней и генерируется заново при выдаче |
+| Kafka-события «не доходят» | Kafdrop (http://localhost:9001): группа `sma-consumer-group`, DLT; outbox: `select * from outbox_messages where sent_at is null` в pgAdmin |
+| Контейнеры в `Restarting` | `docker compose logs <сервис>` — чаще всего не хватает переменных из `.env` |
+
+---
+
+## Модули проекта
+
+- **Producer** (:8080) — REST API, WebSocket-чат, JWT-безопасность, посты с картинками, дружба/подписки, кэш Redis, Transactional Outbox;
+- **Consumer** (:8081) — Kafka-консьюмер и email-рассылка с идемпотентностью;
+- **Common** — общий контракт события (`PostDto`), чтобы сериализация в Kafka не зависела от совпадения пакетов.
+
+### Подробно о модулях
+
+#### Producer (:8080)
+
+Весь REST-функционал соцсети: аутентификация (JWT access 6 ч + refresh 30 дней, claim `typ` не даёт подставить refresh как access), посты (картинки — в RustFS, свежая presigned-ссылка генерируется при каждой выдаче), лента подписок с пагинацией, дружба/подписки/заявки, приватные чаты на двоих (REST + WebSocket с JWT-интерсептором). Чтение `getPost` кэшируется в Redis (TTL 1 час). События о постах пишутся в `outbox_messages` **в транзакции поста** (см. «Надёжность»).
+
+#### Consumer (:8081)
+
+Консьюмер `topic-notification-user`: по событию о посте рассылает письма подписчикам автора через SMTP Яндекса. Каждый адресат изолирован (сбой одного email логируется и не мешает остальным). Идемпотентность: перед отправкой маркер `eventId` вставляется в `processed_messages` — повторная доставка (ребаланс группы, ретрай) писем не дублирует. События без `eventId` (старый формат до outbox) не поддерживаются — отклоняются с предупреждением в логе. Битые сообщения после ретраев уходят в DLT.
+
+#### Common
+
+Один DTO `PostDto` (включая `eventId`), используемый обеими сторонами Kafka-контракта и REST-ответами producer.
 
 ## Основные технологии:
 
-- Приложение разработано с использованием Spring Boot;
-- Использован сборщик пакетов Gradle;
-- Использована база данных PostgreSQL;
-- Использована система управления миграциями Liquibase;
-- Добавлена документация эндпоинтов с использованием OpenAPI;
-- При создании постов картинки хранятся в облачном хранилище Minio;
-- Добавлена регистрация и аутентификация пользователей по JWT-токенам через Spring Security;
-- Использовалось кэширование Redis;
-- Использован брокер сообщений Kafka для отправки сообщений между проектами SMA-producer и SMA-consumer;
-- Использовалась библиотека MailSender для оповещения пользователей;
-- Для запуска используются два Dockerfile и docker-compose;
-- С помощью [веб-страницы](https://github.com/Sergistan/producer/blob/main/src/main/resources/templates/start.html) осуществляется общения двух пользователей (друзей) в чате по Websocket;
-- Код покрыт Unit-тестами с использованием JUnit5, Mockito для тестирования сервисного слоя приложения;
-- Протестированы контроллеры с помощью WebMvcTest и репозитории с помощью DataJpaTest;
-- Добавлены интеграционные тесты с использованием Testcontainers для тестирования работы кэша и отправки сообщений в брокер Kafka;
-- Для сборки проекта и образов докер в CI/CD в среде Jenkins используется Jenkinsfile.
+**Ядро:**
+- Java 17, Spring Boot 3, Gradle;
+- Spring Web (REST), Spring WebSocket (чат), Spring Security, валидация (Jakarta Validation), MapStruct, Lombok.
 
-## Основные требования:
-1.  Аутентификация и авторизация:
-- Пользователи могут зарегистрироваться, указав имя пользователя, электронную почту и пароль (имя пользователя и электронная почта должны быть уникальными).
-- Пользователи могут войти в систему, предоставив правильные учетные данные.
-- API должен обеспечивать защиту конфиденциальности пользовательских данных, включая хеширование паролей и использование JWT.
-- Пользователь может обновить токены аутентификации и обновления.
-2.  Управление постами:
-- Пользователи могут создавать новые посты, указывая текст, заголовок и прикрепляя изображения (изображение должно храниться в облачном хранилище Minio).
-- Пользователи могут просматривать посты других пользователей.
-- Пользователи могут обновлять и удалять свои собственные посты.
-- При получении, обновлении и удалении постов они должны быть также добавлены, обновлены и удалены в кэше.
-- При создании и обновлении поста, пост отправляется из подпроекта SMA-producer через брокер сообщений Kafka в подпроект SMA-consumer, где в последствии обрабатывается и через MailSender оповещаются через электронную почту подписчики пользователя, который создал или обновил пост.
-- Админ может получить все посты из базы данных.
-3. Взаимодействие пользователей:
-- Пользователи могут отправлять заявки в друзья другим пользователям. С этого момента, пользователь, отправивший заявку, остается подписчиком до тех пор, пока сам не откажется от подписки. Если пользователь, получивший заявку, принимает ее, оба пользователя становятся друзьями. Если отклонит, то пользователь, отправивший заявку, как и указано ранее, все равно остается подписчиком.
-- Пользователи, являющиеся друзьями, также являются подписчиками друг на друга.
-- Если один из друзей удаляет другого из друзей, то он также отписывается. Второй пользователь при этом должен остаться подписчиком.
-- Пользователь может получать, создавать или удалять чат, присоединяться или отключаться от чата.
-- Друзья могут писать друг другу сообщения (чат реализован через WebSocket).
-- Пользователь может получить последнее сообщение из своего чата.
-- Пользователь может найти другого пользователя по имени.
-- Пользователь может получить список всех своих друзей.
-- Пользователь может получить список всех своих подписчиков.
-- Админ может получить все чаты из базы данных.
-- Админ может получить всех пользователей из базы данных.
-4.  Подписки и лента активности:
-- Лента активности пользователя должна отображать последние посты от пользователей, на которых он подписан.
-- Лента активности должна поддерживать пагинацию и сортировку по времени создания постов.
-5.  Обработка ошибок:
-- API должно обрабатывать и возвращать понятные сообщения об ошибках при неправильном запросе или внутренних проблемах сервера.
-- API должно осуществлять валидацию введенных данных и возвращать информативные сообщения при неправильном формате.
-6.  Документация API:
-- API должно быть хорошо задокументировано с использованием OpenAPI.
-- Документация должна содержать описания доступных эндпоинтов, форматы запросов и ответов, а также требования к аутентификации.
+**Данные и интеграция:**
+- PostgreSQL + Liquibase;
+- Redis — кэш постов (TTL 1 час);
+- Apache Kafka — Transactional Outbox (релей `FOR UPDATE SKIP LOCKED`), ErrorHandlingDeserializer, DLT;
+- RustFS (S3) — картинки постов, presigned-URL;
+- JavaMailSender (SMTP Яндекс) — письма о новых постах.
 
-## Стартовые пользователи:
+**Наблюдаемость и эксплуатация:**
+- Springdoc OpenAPI (Swagger UI; статический экспорт контракта — [openapi.yaml](producer/src/main/resources/static/openapi.yaml));
+- Actuator health + HEALTHCHECK в Docker;
+- Docker Compose; Jenkins.
 
-**USERNAME:** Sergey **PASSWORD:** 111
+**Тестирование:**
+- 165+ тестов: unit (JUnit 5, Mockito), WebMvcTest, DataJpaTest + Testcontainers;
+- Интеграционные на реальных PostgreSQL/Kafka/Redis: полный outbox-цикл (пост → outbox → релей → брокер), развязка цикла User↔Chat событием.
 
-**USERNAME:** Ilya **PASSWORD:** 222
+**Разработка:**
+- Opencode (AI-ассистент в терминале) — парная разработка: анализ репозитория, планирование изменений с визуальным ревью (Plannotator); крупные изменения проходили цикл «план → ревью → реализация → тесты → живой smoke в docker-стеке».
 
-**USERNAME:** Alina **PASSWORD:** 333
+## Надёжность
 
-## Стартовый админ:
+### Transactional Outbox (producer)
 
-**USERNAME:** Tom **PASSWORD:** 444
+Прямая запись в Kafka из бизнес-транзакции ненадёжна (проблема двойной записи: БД и брокер не транзакционны вместе). Решение:
 
-## Запуск приложения
+1. В транзакции поста атомарно пишутся и `posts`, и `outbox_messages` (один COMMIT — событие не потеряется и не уедет раньше коммита);
+2. `KafkaOutboxRelay` (`@Scheduled`, 5 с) выбирает пачку до 100 записей `SELECT ... FOR UPDATE SKIP LOCKED` — параллельные инстансы не конфликтуют;
+3. Отправка ждёт подтверждения брокера (`.get(10 c)`), только после успеха запись помечается `sent_at`; при сбое — повтор на следующем тике;
+4. Отправленные записи старше недели удаляются (housekeeping);
+5. Запись с нечитаемым payload помечается отправленной и **не публикуется** в Kafka — пустое событие без `eventId` в топик не уходит, а «вечный ретрай» не блокирует очередь.
 
-### Запуск приложения через Docker:
+Семантика at-least-once: падение после `send`, но до пометки даст дубль — его отсекает consumer.
 
-1. Скачать основной проект и два подмодуля (KafkaProducer-for-SMA и KafkaConsumer-for-SMA), переместить подмодули в основной проект (переименовать строго в KafkaProducer-for-SMA и KafkaConsumer-for-SMA), выполнить `gradle -> clean -> build` для каждого подмодуля;
-2. Запустить `docker-compose up`.
-Автоматически создадутся все необходимые сервисы для работы приложения, в базе данных появятся стартовые пользователи и админ.
+### Идемпотентность consumer
 
-### Работа приложения:
+Kafka гарантирует at-least-once. Повторная доставка распознаётся по `eventId` (UUID из outbox): перед рассылкой маркер вставляется в `processed_messages`; конкурентный дубль падает на PK и тихо пропускается.
 
-После ввода логина и пароля одного из стартовых пользователей или админа происходит аутентификация, и у пользователя возникает возможность работы с приложением.
+### Consumer отправляет письмо рассылкой для подписчиков
+
+![Схема5](images/email.png)
+
+### JWT-безопасность
+
+Access (6 ч) и refresh (30 дней) разделены claim'ом `typ`: refresh нельзя подставить в `Authorization`, access нельзя обменять в `/refresh`. Ошибки JWT не роняют запрос — он остаётся анонимным (401 для защищённых эндпоинтов). ADMIN-эндпоинты закрыты тремя независимыми слоями: URL-правилами цепочки фильтров, `@PreAuthorize` (включён `@EnableMethodSecurity` — без него Spring Security 6 метод-аннотации молча игнорирует) и проверками роли в самих сервисах; правила покрыты интеграционной матрицей 401/403.
+
+### Развязка цикла UserService ↔ ChatService событием
+
+Удаление друга публикует `FriendDeletedEvent`; чат расчищается слушателем **после коммита** в `REQUIRES_NEW`-транзакции (голый AFTER_COMMIT присоединился бы к уже закоммиченной транзакции и молча потерял DELETE — баг пойман живым smoke-тестом и закреплён интеграционным тестом).
+
+### Анти-N+1 и свежие presigned-ссылки
+
+- `hibernate.default_batch_fetch_size = 32` — ленивые ассоциации (author, sender, users) грузятся одним `IN (...)` на страницу; `ChatRepository.findAll` — JOIN FETCH через `@EntityGraph`;
+- Presigned-ссылки RustFS живут 7 дней и **не хранятся в БД** (колонка `image_link` удалена): единственный источник правды — `image_name`, свежая ссылка генерируется при выдаче. Клиенты S3 у producer'а два: основной (endpoint `rustfs.url` — внутренний docker-адрес, upload/delete) и presign (endpoint `rustfs.public-url` — внешний адрес, попадает в подпись ссылки); region фиксирован (`us-east-1`), иначе S3-клиент перед подписью ходит за `GetBucketLocation` на endpoint своего клиента — для внешнего адреса это сетевой вызов внутрь контейнера;
+- Апдейт поста без нового файла сохраняет прежнюю картинку: `image_name` меняется только при загрузке новой, а старый объект удаляется из RustFS лишь при замене;
+- Сироты картинок чистятся откатом: если транзакция поста упала после загрузки — `afterCompletion` удаляет файл из RustFS.
+
+## Известные особенности
+
+- **RustFS**: S3-совместимое объектное хранилище на Rust (Apache 2.0, активно развивается): S3-API на :9000, веб-консоль на `http://localhost:9090/rustfs/console` (логин/пароль — `RUSTFS_ACCESS_KEY`/`RUSTFS_SECRET_KEY` из `.env`). Бакет `images` создаётся автоматически при первой загрузке картинки;
+- **Ссылка на картинку в письме и посте** подписывается внешним адресом хранилища (`RUSTFS_PUBLIC_URL`, по умолчанию `http://localhost:9000`) и **открывается с машины, где запущен стек** — проверено живым smoke-тестом. Из интернета ссылка не работает (нужен публичный домен и HTTPS) — осознанное упрощение учебного проекта;
+- **Общая БД у producer и consumer**: паттерн «database per service» сознательно не соблюдён — оба сервиса работают с одним PostgreSQL (consumer читает `users`/`followers` для адресатов рассылки, а таблицу `processed_messages` создаёт Liquibase producer'а). Упрощение принято ради учебного стека: разделение потребует вынести адресатов в событие (снапшот email'ов при создании поста) или проекцию у consumer'а.
