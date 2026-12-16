@@ -1,14 +1,19 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.kafkaproducerforsma.dto.request.JwtRequest;
-import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
+import com.utochkin.kafkaproducerforsma.dto.request.LoginRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.RegisterRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.TokenResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
+import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.InvalidCredentialsException;
+import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.impl.AuthServiceImpl;
-import com.utochkin.kafkaproducerforsma.services.impl.UserServiceImpl;
+import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +27,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.Optional;
+
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,15 +39,22 @@ class AuthServiceImplTest {
     @Mock
     private AuthenticationManager authenticationManager;
     @Mock
-    private UserServiceImpl userService;
+    private UserService userService;
     @Mock
     private JwtTokenProvider jwtTokenProvider;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private UserMapper userMapper;
+    @Mock
+    private PasswordEncoder passwordEncoder;
 
     private User user1;
-    private JwtRequest jwtRequest;
-    private JwtResponse jwtResponse;
+    private LoginRequest loginRequest;
+    private TokenResponse tokenResponse;
 
-    private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    // Настоящий BCrypt — только для пароля в тестовых данных user1.
+    private final PasswordEncoder bcrypt = new BCryptPasswordEncoder();
     private UsernamePasswordAuthenticationToken usernamePasswordAuthenticationToken;
 
     @BeforeEach
@@ -48,21 +62,68 @@ class AuthServiceImplTest {
         user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .password(passwordEncoder.encode("111"))
+                .password(bcrypt.encode("111"))
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .build();
 
-        jwtRequest = JwtRequest.builder()
+        loginRequest = LoginRequest.builder()
                 .name("Sergey")
                 .password("111")
                 .build();
 
-        jwtResponse = new JwtResponse(user1.getId(), user1.getName(), "TOKEN_USER1", "REFRESH_TOKEN_USER1");
+        tokenResponse = new TokenResponse(user1.getId(), user1.getName(), "TOKEN_USER1", "REFRESH_TOKEN_USER1");
 
-        usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(jwtRequest.getName(), jwtRequest.getPassword());
+        usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(loginRequest.getName(), loginRequest.getPassword());
     }
 
+
+    // Успешная регистрация: пароль хешируется BCrypt.
+    @Test
+    void register() {
+        RegisterRequest request = RegisterRequest.builder()
+                .name("Sergey")
+                .password("111")
+                .email("sergistan.utochkin@yandex.ru")
+                .build();
+
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .build();
+
+        doReturn(Optional.empty()).when(userRepository).findByName(request.getName());
+        doReturn(user).when(userMapper).toEntity(request);
+        doReturn("qwerty123").when(passwordEncoder).encode(request.getPassword());
+        user.setPassword("qwerty123");
+
+        UserResponse userCreated = UserResponse.builder()
+                .id(1L)
+                .name("Sergey")
+                .email("sergistan.utochkin@yandex.ru")
+                .build();
+
+        doReturn(user).when(userRepository).save(user);
+        doReturn(userCreated).when(userMapper).toResponse(user);
+        Assertions.assertEquals(userCreated, authService.register(request));
+    }
+
+    // Регистрация с существующим именем -> 400 (BadInputDataException), сохранения не происходит.
+    @Test
+    void registerDuplicateName() {
+        RegisterRequest request = RegisterRequest.builder()
+                .name("Sergey")
+                .password("111")
+                .email("sergistan.utochkin@yandex.ru")
+                .build();
+
+        doReturn(Optional.of(user1)).when(userRepository).findByName(request.getName());
+
+        Assertions.assertThrows(BadInputDataException.class, () -> authService.register(request));
+        Mockito.verify(userRepository, Mockito.never()).save(Mockito.any(User.class));
+    }
 
     // Успешный логин возвращает ожидаемую пару токенов.
     @Test
@@ -70,40 +131,40 @@ class AuthServiceImplTest {
         doReturn(user1).when(userService).findByName(user1.getName());
         doReturn("TOKEN_USER1").when(jwtTokenProvider).createAccessToken(user1.getId(), user1.getName(), user1.getRole());
         doReturn("REFRESH_TOKEN_USER1").when(jwtTokenProvider).createRefreshToken(user1.getId(), user1.getName());
-        Assertions.assertEquals(jwtResponse, authService.login(jwtRequest));
+        Assertions.assertEquals(tokenResponse, authService.login(loginRequest));
         verify(authenticationManager, Mockito.times(1)).authenticate(usernamePasswordAuthenticationToken);
     }
 
     // Неверное имя: менеджер бросает Spring-овский BadCredentials -> InvalidCredentials.
     @Test
     void incorrectNameLogin() {
-        JwtRequest incorrectJwtRequestName = JwtRequest.builder()
+        LoginRequest incorrectLoginRequestName = LoginRequest.builder()
                 .name("S")
                 .password("111")
                 .build();
-        usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectJwtRequestName.getName(), incorrectJwtRequestName.getPassword());
+        usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectLoginRequestName.getName(), incorrectLoginRequestName.getPassword());
         doThrow(InvalidCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
-        Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectJwtRequestName));
+        Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectLoginRequestName));
     }
 
     // Неверный пароль: та же цепочка Spring-исключение -> InvalidCredentials.
     @Test
     void incorrectNamePassword() {
-        JwtRequest incorrectJwtRequestPassword = JwtRequest.builder()
+        LoginRequest incorrectLoginRequestPassword = LoginRequest.builder()
                 .name("Sergey")
                 .password("1")
                 .build();
-        usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectJwtRequestPassword.getName(), incorrectJwtRequestPassword.getPassword());
+        usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectLoginRequestPassword.getName(), incorrectLoginRequestPassword.getPassword());
         doThrow(InvalidCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
-        Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectJwtRequestPassword));
+        Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectLoginRequestPassword));
     }
 
     // Обмен refresh-токена на новую пару.
     @Test
     void refresh() {
-        JwtResponse refreshJwtResponse = new JwtResponse(user1.getId(), user1.getName(), "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
-        doReturn(refreshJwtResponse).when(jwtTokenProvider).refreshUserTokens("REFRESH_TOKEN_USER1");
-        Assertions.assertEquals(refreshJwtResponse, authService.refresh("REFRESH_TOKEN_USER1"));
+        TokenResponse refreshTokenResponse = new TokenResponse(user1.getId(), user1.getName(), "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
+        doReturn(refreshTokenResponse).when(jwtTokenProvider).refreshUserTokens("REFRESH_TOKEN_USER1");
+        Assertions.assertEquals(refreshTokenResponse, authService.refresh("REFRESH_TOKEN_USER1"));
     }
 
     // Невалидный refresh-токен -> AccessDeniedException (403).

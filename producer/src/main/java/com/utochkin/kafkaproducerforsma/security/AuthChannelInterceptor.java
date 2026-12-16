@@ -24,14 +24,13 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
 
     @Override
     public Message<?> preSend(final Message<?> message, final MessageChannel channel) {
-        StompHeaderAccessor accessor =
-                MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
         if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
             // Исключение здесь отклоняет сам фрейм CONNECT: соединение закрывается
             // до того, как будет принят хоть один чат-фрейм.
             String token = extractAccessToken(accessor);
             if (token == null || !jwtTokenProvider.validateAccessToken(token)) {
-                throw new MessagingException("Missing or invalid access token");
+                throw new MessagingException("Токен доступа отсутствует или недействителен!");
             }
             // Аутентифицированный пользователь становится Principal'ом всей сессии.
             Authentication authentication = jwtTokenProvider.getAuthentication(token);
@@ -40,6 +39,8 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
         return message;
     }
 
+    // Bearer-токен из нативного заголовка Authorization STOMP-фрейма;
+    // null — если заголовка нет или он не в формате "Bearer ...".
     private String extractAccessToken(final StompHeaderAccessor accessor) {
         String header = accessor.getFirstNativeHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {

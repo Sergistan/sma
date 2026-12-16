@@ -1,6 +1,6 @@
 package com.utochkin.kafkaproducerforsma.security;
 
-import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.TokenResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
@@ -12,8 +12,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.Authentication;
 
+import java.time.Duration;
 import java.util.Base64;
 
 import static org.mockito.Mockito.when;
@@ -27,8 +28,6 @@ import static org.mockito.Mockito.when;
 class JwtTokenProviderTest {
 
     @Mock
-    private UserDetailsService userDetailsService;
-    @Mock
     private UserService userService;
 
     private JwtTokenProvider tokenProvider;
@@ -37,9 +36,9 @@ class JwtTokenProviderTest {
     void setUp() {
         JwtProperties jwtProperties = new JwtProperties();
         jwtProperties.setSecret(Base64.getEncoder().encodeToString(new byte[32]));
-        jwtProperties.setAccess(6);
-        jwtProperties.setRefresh(30);
-        tokenProvider = new JwtTokenProvider(jwtProperties, userDetailsService, userService);
+        jwtProperties.setAccess(Duration.ofMinutes(30));
+        jwtProperties.setRefresh(Duration.ofDays(30));
+        tokenProvider = new JwtTokenProvider(jwtProperties, userService);
         tokenProvider.init();
     }
 
@@ -71,6 +70,13 @@ class JwtTokenProviderTest {
         Assertions.assertThrows(ForbiddenException.class, () -> tokenProvider.refreshUserTokens(accessToken));
     }
 
+    // Мусорная строка вместо токена в /refresh — тоже 403, а не 500:
+    // JwtException перехватывается и не уходит наружу из refreshUserTokens.
+    @Test
+    void refreshUserTokensWithGarbageTokenThrowsAccessDenied() {
+        Assertions.assertThrows(ForbiddenException.class, () -> tokenProvider.refreshUserTokens("not-a-jwt"));
+    }
+
     // Валидный refresh-токен обменивается на новую рабочую пару токенов.
     @Test
     void refreshUserTokensWithRefreshTokenReturnsNewTokens() {
@@ -78,11 +84,27 @@ class JwtTokenProviderTest {
         when(userService.getById(1L)).thenReturn(user);
 
         String refreshToken = tokenProvider.createRefreshToken(1L, "Sergey");
-        JwtResponse response = tokenProvider.refreshUserTokens(refreshToken);
+        TokenResponse response = tokenProvider.refreshUserTokens(refreshToken);
 
         Assertions.assertNotNull(response.getAccessToken());
         Assertions.assertTrue(tokenProvider.validateAccessToken(response.getAccessToken()));
         Assertions.assertTrue(tokenProvider.validateToken(response.getRefreshToken(), "refresh"));
+    }
+
+    // getAuthentication строит Principal прямо из claims токена, без БД:
+    // id, имя и роль берутся из access-токена (id=1 — маленькое число,
+    // после JSON-раундтрипа приходит Integer'ом и проверяет longValue()).
+    @Test
+    void getAuthenticationBuildsPrincipalFromTokenClaims() {
+        String token = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
+
+        Authentication authentication = tokenProvider.getAuthentication(token);
+
+        JwtEntity principal = (JwtEntity) authentication.getPrincipal();
+        Assertions.assertEquals(1L, principal.getId());
+        Assertions.assertEquals("Sergey", principal.getUsername());
+        Assertions.assertTrue(authentication.getAuthorities().stream()
+                .anyMatch(auth -> "ROLE_USER".equals(auth.getAuthority())));
     }
 
 }

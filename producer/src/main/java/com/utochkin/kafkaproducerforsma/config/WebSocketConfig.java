@@ -10,6 +10,14 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
+/**
+ * Конфигурация WebSocket/STOMP: эндпоинт /ws (SockJS), префикс клиентских
+ * сообщений /app и простой брокер на /chat (рассылка событий чата) и /queue
+ * (персональные очереди ошибок). Подключает перехватчики входящего канала:
+ * AuthChannelInterceptor проверяет JWT в STOMP-фрейме CONNECT (WebSocket
+ * не проходит через сервлетную цепочку безопасности), ChatSubscriptionInterceptor
+ * разрешает подписку на /chat/{id} только участникам чата.
+ */
 @Configuration
 @EnableWebSocketMessageBroker
 @RequiredArgsConstructor
@@ -27,20 +35,25 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registration.interceptors(authChannelInterceptor, chatSubscriptionInterceptor);
     }
 
+    // Маршрутификация сообщений: /app — входящие от клиентов к методам
+    // @MessageMapping, /chat и /queue — исходящие топики простого брокера.
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
-        // /app — префикс адресации клиентских сообщений методам @MessageMapping;
-        // /chat — топики брокера (рассылка событий чата его участникам);
+        // /app — префикс адресации клиентских сообщений методам @MessageMapping - адреса «входящих» (клиент → сервер);
+        // /chat — топики брокера (рассылка событий чата его участникам) - адреса «исходящих» (сервер → клиенты);
         // /queue — персональные очереди (convertAndSendToUser): клиент
         // подписывается на /user/queue/errors и получает ошибки своих команд.
         config.setApplicationDestinationPrefixes("/app");
         config.enableSimpleBroker("/chat", "/queue");
     }
 
+    // Точка входа WebSocket: HTTP-хендшейк по /ws (SockJS-фолбэк для
+    // окружений без WebSocket).
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/ws").withSockJS(); //это HTTP-URL для конечной точки, к которой клиенту WebSocket
-        // (или SockJS) необходимо подключиться для подтверждения связи с WebSocket
+        // /ws — HTTP-URL хендшейка: по нему клиент (или SockJS-фолбэк)
+        // устанавливает WebSocket-соединение перед STOMP-сессией.
+        registry.addEndpoint("/ws").withSockJS();
     }
 
 }

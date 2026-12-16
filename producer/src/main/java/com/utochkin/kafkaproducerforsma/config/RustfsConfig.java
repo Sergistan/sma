@@ -22,6 +22,8 @@ public class RustfsConfig {
 
     private final RustfsProperties rustfsProperties;
 
+    // Основной клиент (@Primary): upload/delete картинок по внутреннему
+    // адресу хранилища (docker-сеть).
     @Bean
     @Primary
     public MinioClient rustfsClient() {

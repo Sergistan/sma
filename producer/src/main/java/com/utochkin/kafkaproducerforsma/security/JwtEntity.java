@@ -2,6 +2,7 @@ package com.utochkin.kafkaproducerforsma.security;
 
 
 import com.utochkin.kafkaproducerforsma.models.Role;
+import com.utochkin.kafkaproducerforsma.models.User;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -26,6 +27,17 @@ public class JwtEntity implements UserDetails {
     private String email;
     private String password;
     private Role role;
+
+    // Сущность пользователя БД -> JwtEntity (UserDetails для Security).
+    public static JwtEntity from(final User user) {
+        return new JwtEntity(
+                user.getId(),
+                user.getName(),
+                user.getEmail(),
+                user.getPassword(),
+                user.getRole()
+        );
+    }
 
 
     @Override

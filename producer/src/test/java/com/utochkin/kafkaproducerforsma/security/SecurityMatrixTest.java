@@ -100,5 +100,12 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
                         .get("/actuator/health"))
                 .andReturn();
         Assertions.assertEquals(200, health.getResponse().getStatus());
+
+        // Стартовая страница чата (view start.html из templates/): 500 значил
+        // бы, что Thymeleaf не находит шаблон.
+        MvcResult startPage = mvc.perform(MockMvcRequestBuilders
+                        .get("/start"))
+                .andReturn();
+        Assertions.assertEquals(200, startPage.getResponse().getStatus());
     }
 }

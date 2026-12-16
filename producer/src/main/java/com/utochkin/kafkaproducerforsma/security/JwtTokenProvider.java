@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.security;
 
 
-import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.TokenResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
@@ -9,31 +9,38 @@ import com.utochkin.kafkaproducerforsma.props.JwtProperties;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Date;
 
+/**
+ * Создание и проверка JWT-токенов (access/refresh) на библиотеке JJWT.
+ * Access-токен короткоживущий, идёт в заголовок Authorization REST- и
+ * STOMP-запросов; refresh-токен живёт долго и используется только для
+ * получения новой пары токенов через /refresh. Claim "typ" не позволяет
+ * подменить один тип токена другим. Подпись — HS256, секрет и время жизни
+ * задаются в JwtProperties и инициализируются в init() после создания бина.
+ */
 @Service
 @RequiredArgsConstructor
 public class JwtTokenProvider {
 
     private final JwtProperties jwtProperties;
 
-    private final UserDetailsService userDetailsService;
     private final UserService userService;
     private SecretKey key;
 
+    // Секрет подписи готовится после сборки бина: JwtProperties уже
+    // заполнены,Keys.hmacShaKeyFor требует байты секрета не слабее 256 бит.
     @PostConstruct
     public void init() {
         this.key = Keys.hmacShaKeyFor(jwtProperties.getSecret().getBytes());
@@ -42,10 +49,9 @@ public class JwtTokenProvider {
     // Короткоживущий токен для REST-запросов; несёт роль пользователя для авторизации.
     // Claim "typ" отделяет access-токены от refresh-токенов, чтобы утёкший
     // refresh-токен нельзя было подставить в заголовок Authorization как access.
-    // API JJWT 0.12: subject/claim/expiration вместо deprecated set*-методов.
     public String createAccessToken(final Long userId, final String username, final Role role) {
         Instant validity = Instant.now()
-                .plus(jwtProperties.getAccess(), ChronoUnit.HOURS);
+                .plus(jwtProperties.getAccess());
         return Jwts.builder()
                 .subject(username)
                 .claim("id", userId)
@@ -60,7 +66,7 @@ public class JwtTokenProvider {
     // токенов через эндпоинт /refresh.
     public String createRefreshToken(final Long userId, final String username) {
         Instant validity = Instant.now()
-                .plus(jwtProperties.getRefresh(), ChronoUnit.DAYS);
+                .plus(jwtProperties.getRefresh());
         return Jwts.builder()
                 .subject(username)
                 .claim("id", userId)
@@ -71,24 +77,43 @@ public class JwtTokenProvider {
     }
 
     // Принимает только refresh-токены: access-токен здесь получит отказ (403).
-    public JwtResponse refreshUserTokens(final String refreshToken) {
-        JwtResponse jwtResponse = new JwtResponse();
-        if (!validateToken(refreshToken, "refresh")) {
+    public TokenResponse refreshUserTokens(final String refreshToken) {
+        TokenResponse tokenResponse = new TokenResponse();
+        // Один парсинг вместо двух (валидация + повторное чтение claims):
+        // подпись и срок действия проверяет сам parseSignedClaims, тип —
+        // сравнением claim "typ". Мусорный/просроченный/подделанный токен
+        // и токен не того типа отклоняются одинаково (403), JwtException не
+        // должен вылетать наружу как HTTP 500.
+        Claims claims;
+        try {
+            claims = Jwts.parser()
+                    .verifyWith(key)
+                    .build()
+                    .parseSignedClaims(refreshToken)
+                    .getPayload();
+        } catch (JwtException | IllegalArgumentException e) {
             throw new ForbiddenException("Доступ запрещён");
         }
-        Long userId = Long.valueOf(getId(refreshToken));
+        if (!"refresh".equals(claims.get("typ"))) {
+            throw new ForbiddenException("Доступ запрещён");
+        }
+        // claim "id" после JSON-парсинга может прийти Integer'ом, а не Long'ом:
+        // идём через Number.longValue(), чтобы не зависеть от размера числа.
+        Long userId = ((Number) claims.get("id")).longValue();
         User user = userService.getById(userId);
-        jwtResponse.setId(userId);
-        jwtResponse.setName(user.getName());
-        jwtResponse.setAccessToken(
+        tokenResponse.setId(userId);
+        tokenResponse.setName(user.getName());
+        tokenResponse.setAccessToken(
                 createAccessToken(userId, user.getName(), user.getRole())
         );
-        jwtResponse.setRefreshToken(
+        tokenResponse.setRefreshToken(
                 createRefreshToken(userId, user.getName())
         );
-        return jwtResponse;
+        return tokenResponse;
     }
 
+    // Точка входа для REST-фильтра и STOMP-интерсептора: принимает только
+    // access-тип (refresh как access не пройдёт).
     public boolean validateAccessToken(final String token) {
         return validateToken(token, "access");
     }
@@ -105,34 +130,28 @@ public class JwtTokenProvider {
         return expectedType.equals(claims.getPayload().get("typ"));
     }
 
-    // Id пользователя, зашитый в токен (используется в /refresh).
-    private String getId(final String token) {
-        return Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload()
-                .get("id")
-                .toString();
-    }
-
-    // Имя пользователя (subject) из токена — для загрузки UserDetails.
-    private String getUsername(final String token) {
-        return Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload()
-                .getSubject();
-    }
-
+    // Authentication собирается прямо из claims токена (id, subject, role) —
+    // без обращения к БД: stateless-JWT не должен делать запрос на каждый
+    // REST-вызов и каждый STOMP CONNECT. Плата за это: смена роли или
+    // блокировка пользователя подействует только после истечения access-токена.
     public Authentication getAuthentication(final String token) {
-        String username = getUsername(token);
-        UserDetails userDetails
-                = userDetailsService.loadUserByUsername(username);
-        return new UsernamePasswordAuthenticationToken(userDetails,
+        Claims claims = Jwts.parser()
+                .verifyWith(key)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+        // claim "id" после JSON-парсинга может прийти Integer'ом, а не Long'ом:
+        // идём через Number.longValue(), чтобы не зависеть от размера числа.
+        JwtEntity principal = new JwtEntity(
+                ((Number) claims.get("id")).longValue(),
+                claims.getSubject(),
+                null,
+                null,
+                Role.valueOf(String.valueOf(claims.get("role")))
+        );
+        return new UsernamePasswordAuthenticationToken(principal,
                 "",
-                userDetails.getAuthorities());
+                principal.getAuthorities());
     }
 
 }

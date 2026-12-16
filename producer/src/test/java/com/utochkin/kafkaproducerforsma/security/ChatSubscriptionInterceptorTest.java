@@ -13,8 +13,6 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 
-import java.security.Principal;
-
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -42,7 +40,7 @@ class ChatSubscriptionInterceptorTest {
         // его собирает StompSubProtocolHandler в реальном WebSocket-потоке.
         accessor.setLeaveMutable(true);
         accessor.setDestination(destination);
-        accessor.setUser((Principal) () -> "Sergey");
+        accessor.setUser(() -> "Sergey");
         return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
     }
 

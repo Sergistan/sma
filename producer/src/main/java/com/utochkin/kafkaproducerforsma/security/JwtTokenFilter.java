@@ -43,7 +43,7 @@ public class JwtTokenFilter extends GenericFilterBean {
                 }
             }
         } catch (Exception e) {
-            log.debug("JWT authentication skipped: {}", e.getMessage());
+            log.debug("JWT-аутентификация пропущена: {}", e.getMessage());
         }
         filterChain.doFilter(servletRequest, servletResponse);
     }

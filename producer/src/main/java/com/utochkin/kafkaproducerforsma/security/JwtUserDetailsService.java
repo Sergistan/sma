@@ -22,7 +22,7 @@ public class JwtUserDetailsService implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(final String name) {
         User user = userService.findByName(name);
-        return JwtEntityFactory.create(user);
+        return JwtEntity.from(user);
     }
 
 }

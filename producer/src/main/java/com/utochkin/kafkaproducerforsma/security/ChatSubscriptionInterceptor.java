@@ -39,8 +39,7 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
 
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
-        StompHeaderAccessor accessor =
-                MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
         if (accessor == null || !StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
             return message;
         }
@@ -54,7 +53,7 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
         if (user == null) {
             // Неаутентифицированная сессия сюда попасть не должна (CONNECT
             // отклоняет AuthChannelInterceptor) — на всякий случай режем.
-            log.warn("SUBSCRIBE {} rejected: no authenticated user", destination);
+            log.warn("SUBSCRIBE {} отклонена: нет аутентифицированного пользователя", destination);
             return null;
         }
         Long chatId = parseChatId(destination);
@@ -63,17 +62,20 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
             return null;
         }
         if (!chatService.isChatMember(chatId, user.getName())) {
-            log.warn("SUBSCRIBE /chat/{} rejected: user {} is not a chat member", chatId, user.getName());
+            log.warn("SUBSCRIBE /chat/{} отклонена: пользователь {} не является участником чата", chatId, user.getName());
             notifyRejected(user, "Подписка отклонена: вы не участник чата " + chatId);
             return null;
         }
         return message;
     }
 
+    // Отказ уходит отправителю персонально в /user/queue/errors —
+    // команда не «пропадает молча».
     private void notifyRejected(Principal user, String text) {
         messagingTemplate.convertAndSendToUser(user.getName(), "/queue/errors", text);
     }
 
+    // chatId из хвоста адреса /chat/{id}; null при нечисловом идентификаторе.
     private Long parseChatId(String destination) {
         try {
             return Long.valueOf(destination.substring("/chat/".length()));

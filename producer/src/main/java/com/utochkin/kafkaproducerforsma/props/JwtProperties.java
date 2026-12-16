@@ -4,6 +4,8 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+
 /** Настройки JWT из application.yaml (spring.security.jwt): секрет, время жизни access/refresh. */
 @Component
 @Data
@@ -11,7 +13,7 @@ import org.springframework.stereotype.Component;
 public class JwtProperties {
 
     private String secret;
-    private long access;
-    private long refresh;
+    private Duration access;
+    private Duration refresh;
 
 }

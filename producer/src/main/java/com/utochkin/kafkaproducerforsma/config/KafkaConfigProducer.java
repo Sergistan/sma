@@ -20,6 +20,8 @@ public class KafkaConfigProducer {
     @Value("${sma.kafka.topic-notification-user}")
     private String topic;
 
+    // Декларация топика для KafkaAdmin: применяется при старте, если топика
+    // ещё нет (3 партиции, retention 7 дней — обоснование в javadoc класса).
     @Bean
     public NewTopic topic() {
         return TopicBuilder

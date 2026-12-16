@@ -81,8 +81,8 @@ public class AppConfig {
     }
 
     // JwtTokenProvider приходит ПАРАМЕТРОМ метода, а не полем конфигурации:
-    // иначе возникает цикл AppConfig -> JwtTokenProvider -> JwtUserDetailsService
-    // -> UserServiceImpl -> PasswordEncoder (бин AppConfig). При параметре метода
+    // иначе возникает цикл AppConfig -> JwtTokenProvider -> UserServiceImpl
+    // -> PasswordEncoder (бин AppConfig). При параметре метода
     // Spring сначала создаёт сам конфиг и его простые бины, и только потом
     // разрешает зависимость фильтра. @Lazy для этого не нужен.
     @Bean
