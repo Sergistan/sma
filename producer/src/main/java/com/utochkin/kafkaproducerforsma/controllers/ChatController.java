@@ -1,9 +1,11 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 
-import com.utochkin.kafkaproducerforsma.dto.ChatDto;
-import com.utochkin.kafkaproducerforsma.dto.MessageDto;
+import com.utochkin.kafkaproducerforsma.dto.request.CreateChatRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.ChatResponse;
 import com.utochkin.kafkaproducerforsma.dto.response.ErrorResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MyChatResponse;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -13,7 +15,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +26,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 
 /**
  * REST-контроллер чатов: создание, вступление/выход, история сообщений.
@@ -31,19 +36,20 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 @RestController
 @RequestMapping("/api/v1/chats")
-@Tag(name = "Chat endpoints", description = "Chat API")
+@Tag(name = "Эндпоинты чатов", description = "API чатов")
 public class ChatController {
     private final ChatService chatService;
 
     @GetMapping("/{chatId}")
     @Operation(summary = "Получение чата по id")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Чат получен", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatDto.class))),
+            @ApiResponse(responseCode = "200", description = "Чат получен", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
-        return new ResponseEntity<>(chatService.getChatById(chatId), HttpStatus.OK);
+    public ResponseEntity<ChatResponse> getChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
+        return ResponseEntity.ok(chatService.getChatById(chatId));
     }
 
     @GetMapping("/{chatId}/last-message")
@@ -51,12 +57,16 @@ public class ChatController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Последнее сообщение получено", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Последнее сообщение в чате: ***"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getLastMessageFromChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
+    public ResponseEntity<String> getLastMessageFromChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
         String lastMessage = chatService.getLastMessage(chatId);
-        return new ResponseEntity<>(String.format("Последнее сообщение в чате: %s", lastMessage), HttpStatus.OK);
+        // Пустой чат не должен отдавать «Последнее сообщение в чате: null».
+        return ResponseEntity.ok(lastMessage == null
+                ? "В чате ещё нет сообщений"
+                : String.format("Последнее сообщение в чате: %s", lastMessage));
     }
 
     @PostMapping
@@ -64,14 +74,15 @@ public class ChatController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "201", description = "Чат создан", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Чат с id = 1 создан между пользователями с id = 1 и 2"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "400", description = "Некорректный запрос", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> createChat(@RequestBody @Valid @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(schema = @Schema(implementation = ChatDto.class),
-            encoding = @Encoding(name = "chatDto", contentType = "application/json")), description = "Ввод id первого и второго пользователей для создания чата между ними", required = true) ChatDto chatDto) {
-        ChatDto chatCreated = chatService.createChat(chatDto);
-        return new ResponseEntity<>(String.format("Чат с id = %s создан между пользователями с id = %s и %s", chatCreated.getId(), chatDto.getFirstUserId(), chatDto.getSecondUserId()), HttpStatus.CREATED);
+    public ResponseEntity<String> createChat(@RequestBody @Valid @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(schema = @Schema(implementation = CreateChatRequest.class),
+            encoding = @Encoding(name = "createChatRequest", contentType = "application/json")), description = "Ввод id первого и второго пользователей для создания чата между ними", required = true) CreateChatRequest request) {
+        ChatResponse chatCreated = chatService.createChat(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(String.format("Чат с id = %s создан между пользователями с id = %s и %s", chatCreated.getId(), request.getFirstUserId(), request.getSecondUserId()));
     }
 
     @DeleteMapping("/{chatId}")
@@ -79,26 +90,28 @@ public class ChatController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Чат удалён", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Чат с id = 1 удалён!"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> deleteChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
+    public ResponseEntity<String> deleteChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
         chatService.deleteChatById(chatId);
-        return new ResponseEntity<>(String.format("Чат с id = %d удалён!", chatId), HttpStatus.OK);
+        return ResponseEntity.ok(String.format("Чат с id = %d удалён!", chatId));
     }
 
     @PostMapping("/{chatId}/members")
-    @Operation(summary = "Присоединение текущего пользователя к чату")
+    @Operation(summary = "Возврат текущего пользователя в чат, из которого он вышел")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Пользователь присоединился к чату", content = @Content(schema = @Schema(implementation = String.class),
-                    examples = @ExampleObject("Пользователь с id = 1 присоединился к чату с id = 1"))),
+            @ApiResponse(responseCode = "201", description = "Пользователь вернулся в чат", content = @Content(schema = @Schema(implementation = String.class),
+                    examples = @ExampleObject("Пользователь с id = 1 вернулся в чат с id = 1"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "400", description = "Некорректный запрос", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> joinChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
+    public ResponseEntity<String> joinChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
         Long userId = chatService.joinChat(chatId);
-        return new ResponseEntity<>(String.format("Пользователь с id = %s присоединился к чату с id = %s", userId, chatId), HttpStatus.OK);
+        return ResponseEntity.status(HttpStatus.CREATED).body(String.format("Пользователь с id = %s вернулся в чат с id = %s", userId, chatId));
     }
 
     @DeleteMapping("/{chatId}/members")
@@ -106,37 +119,54 @@ public class ChatController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Пользователь покинул чат", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Пользователь с id = 1 покинул чат с id = 1"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> leaveChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
+    public ResponseEntity<String> leaveChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
         Long userId = chatService.leaveChat(chatId);
-        return new ResponseEntity<>(String.format("Пользователь с id = %s покинул чат с id = %s", userId, chatId), HttpStatus.OK);
+        return ResponseEntity.ok(String.format("Пользователь с id = %s покинул чат с id = %s", userId, chatId));
+    }
+
+    @GetMapping("/my")
+    @Operation(summary = "Список чатов текущего пользователя (включая чаты, из которых он вышел)")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Чаты получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = MyChatResponse.class)))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация")
+    })
+    public ResponseEntity<List<MyChatResponse>> getMyChats(@Min(0) @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                                           @Min(1) @Max(100) @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество чатов на странице") int size) {
+        // Сортировка по id по убыванию: свежие чаты первыми.
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
+        return ResponseEntity.ok(chatService.getMyChats(pageable));
     }
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Получение всех существующих чатов между пользователями (доступно только пользователям с ролью ADMIN)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Все чаты получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = ChatDto.class)))),
-            @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "200", description = "Все чаты получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = ChatResponse.class)))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getAllChats(@NotNull @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
-                                         @NotNull @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество чатов на странице") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id").ascending());
-        return new ResponseEntity<>(chatService.getAllChats(pageable), HttpStatus.OK);
+    public ResponseEntity<List<ChatResponse>> getAllChats(@Min(0) @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                                          @Min(1) @Max(100) @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество чатов на странице") int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by("id"));
+        return ResponseEntity.ok(chatService.getAllChats(pageable));
     }
 
     @GetMapping("/{chatId}/messages")
-    @Operation(summary = "Получение истории сообщений в чате между пользователями")
+    @Operation(summary = "Получение истории сообщений в чате между пользователями постранично")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "История сообщений получена", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = MessageDto.class)))),
+            @ApiResponse(responseCode = "200", description = "История сообщений получена", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = MessageResponse.class)))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getAllMessagesInChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId) {
-        return new ResponseEntity<>(chatService.getAllMessagesInChat(chatId), HttpStatus.OK);
+    public ResponseEntity<List<MessageResponse>> getAllMessagesInChat(@PathVariable @Parameter(name = "chatId", description = "ID чата", in = ParameterIn.PATH, example = "1") Long chatId,
+                                                                       @Min(0) @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                                                       @Min(1) @Max(100) @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество сообщений на странице") int size) {
+        return ResponseEntity.ok(chatService.getAllMessagesInChat(chatId, PageRequest.of(page, size)));
     }
 
 }

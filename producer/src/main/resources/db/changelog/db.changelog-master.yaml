@@ -47,3 +47,6 @@ databaseChangeLog:
   - include:
       file: /tables/alter_messages_fk.sql
       relativeToChangeLogFile: true
+  - include:
+      file: /tables/alter_users_chats.sql
+      relativeToChangeLogFile: true

@@ -1,10 +1,13 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 import com.utochkin.kafkaproducerforsma.config.AppConfig;
-import com.utochkin.kafkaproducerforsma.dto.ChatDto;
-import com.utochkin.kafkaproducerforsma.dto.MessageDto;
+import com.utochkin.kafkaproducerforsma.dto.request.CreateChatRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.ChatResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MyChatResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
+import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
@@ -17,6 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
@@ -29,7 +34,6 @@ import org.testcontainers.shaded.com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -78,18 +82,23 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
-        when(chatService.getChatById(chatDto.getId())).thenReturn(chatDto);
+        when(chatService.getChatById(chatResponse.getId())).thenReturn(chatResponse);
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/chats/" + chatDto.getId()))
+                        .get("/api/v1/chats/" + chatResponse.getId()))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.createdAt").value("2024-03-19 16:58"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.lastMessage").value("Msg"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.firstUserId").value(user1.getId()))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.secondUserId").value(user2.getId()));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.memberIds[0]").value(user1.getId()))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.memberIds[1]").value(user2.getId()));
     }
 
     @Test
@@ -106,12 +115,17 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
         doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).getChatById(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/chats/" + chatDto.getId()))
+                        .get("/api/v1/chats/" + chatResponse.getId()))
                 .andExpect(status().isForbidden())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
@@ -119,6 +133,10 @@ class ChatControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     // Последнее сообщение своего чата.
+    // Тело — text/plain с человекочитаемым префиксом (формат задаёт
+    // контроллер, ChatController#getLastMessageFromChat, и он же зафиксирован
+    // в OpenAPI-примере). Это не «лишний текст», а часть контракта: сырое
+    // значение отдаёт сервис, а этот эндпоинт возвращает готовую фразу.
     void getLastMessageFromChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -130,14 +148,31 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
-        when(chatService.getLastMessage(chatDto.getId())).thenReturn(chatDto.getLastMessage());
+        when(chatService.getLastMessage(chatResponse.getId())).thenReturn(chatResponse.getLastMessage());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/chats/" + chatDto.getId() + "/last-message"))
+                        .get("/api/v1/chats/" + chatResponse.getId() + "/last-message"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("Последнее сообщение в чате: Msg"));
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    // Сообщений в чате ещё нет -> понятный текст вместо «null».
+    void getLastMessageFromChatWhenEmpty() throws Exception {
+        when(chatService.getLastMessage(1L)).thenReturn(null);
+
+        mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/chats/1/last-message"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("В чате ещё нет сообщений"));
     }
 
     @Test
@@ -154,12 +189,17 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
         doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).getLastMessage(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/chats/" + chatDto.getId() + "/last-message"))
+                        .get("/api/v1/chats/" + chatResponse.getId() + "/last-message"))
                 .andExpect(status().isForbidden())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
@@ -178,15 +218,23 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDtoRequest = new ChatDto(null, null, null, user1.getId(), user2.getId(), null);
+        CreateChatRequest createChatRequest = CreateChatRequest.builder()
+                .firstUserId(user1.getId())
+                .secondUserId(user2.getId())
+                .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
-        when(chatService.createChat(chatDtoRequest)).thenReturn(chatDto);
+        when(chatService.createChat(createChatRequest)).thenReturn(chatResponse);
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/chats")
-                        .content(asJsonString(chatDtoRequest))
+                        .content(asJsonString(createChatRequest))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isCreated())
                 .andExpect(content().string("Чат с id = 1 создан между пользователями с id = 1 и 2"));
@@ -206,13 +254,16 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDtoRequest = new ChatDto(null, null, null, user1.getId(), user2.getId(), null);
+        CreateChatRequest createChatRequest = CreateChatRequest.builder()
+                .firstUserId(user1.getId())
+                .secondUserId(user2.getId())
+                .build();
 
         doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).createChat(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/chats")
-                        .content(asJsonString(chatDtoRequest))
+                        .content(asJsonString(createChatRequest))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden())
@@ -221,7 +272,12 @@ class ChatControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
-    // Создание чата не-друзьями -> 400.
+    // Создание чата, когда общий чат уже есть -> 400 с текстом в messageError.
+    // Сервис замокан: контроллер проверяет только маппинг BadInputDataException
+    // в 400 и проброс текста. У createChat три ветки BadInputData («с самим
+    // собой», «не-друзья», «общий чат уже есть») — для контроллера они
+    // неразличимы; остальные две проверены в ChatServiceImplTest
+    // (createChatYourself, createChatDontFriend).
     void createChatBadInputDataException() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -233,13 +289,16 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDtoRequest = new ChatDto(null, null, null, user1.getId(), user2.getId(), null);
+        CreateChatRequest createChatRequest = CreateChatRequest.builder()
+                .firstUserId(user1.getId())
+                .secondUserId(user2.getId())
+                .build();
 
         doThrow(new BadInputDataException("У этих пользователей уже есть общий чат")).when(chatService).createChat(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/chats")
-                        .content(asJsonString(chatDtoRequest))
+                        .content(asJsonString(createChatRequest))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
@@ -260,10 +319,15 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/chats/" + chatDto.getId()))
+                        .delete("/api/v1/chats/" + chatResponse.getId()))
                 .andExpect(status().isOk())
                 .andExpect(content().string("Чат с id = 1 удалён!"));
     }
@@ -282,12 +346,17 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
         doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).deleteChatById(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/chats/" + chatDto.getId()))
+                        .delete("/api/v1/chats/" + chatResponse.getId()))
                 .andExpect(status().isForbidden())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
@@ -306,14 +375,19 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), null, Set.of(user1));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId()))
+                .build();
 
-        when(chatService.joinChat(chatDto.getId())).thenReturn(user2.getId());
+        when(chatService.joinChat(chatResponse.getId())).thenReturn(user2.getId());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/chats/" + chatDto.getId() + "/members"))
-                .andExpect(status().isOk())
-                .andExpect(content().string("Пользователь с id = 2 присоединился к чату с id = 1"));
+                        .post("/api/v1/chats/" + chatResponse.getId() + "/members"))
+                .andExpect(status().isCreated())
+                .andExpect(content().string("Пользователь с id = 2 вернулся в чат с id = 1"));
     }
 
     @Test
@@ -325,12 +399,17 @@ class ChatControllerTest {
                 .name("Sergey")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), null, Set.of(user1));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId()))
+                .build();
 
         doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).joinChat(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/chats/" + chatDto.getId() + "/members"))
+                        .post("/api/v1/chats/" + chatResponse.getId() + "/members"))
                 .andExpect(status().isForbidden())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
@@ -344,12 +423,17 @@ class ChatControllerTest {
                 .name("Sergey")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), null, Set.of(user1));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId()))
+                .build();
 
         doThrow(new BadInputDataException("В чате уже два участника")).when(chatService).joinChat(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/chats/" + chatDto.getId() + "/members"))
+                        .post("/api/v1/chats/" + chatResponse.getId() + "/members"))
                 .andExpect(status().isBadRequest())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("В чате уже два участника"));
     }
@@ -368,12 +452,17 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
-        when(chatService.leaveChat(chatDto.getId())).thenReturn(user1.getId());
+        when(chatService.leaveChat(chatResponse.getId())).thenReturn(user1.getId());
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/chats/" + chatDto.getId() + "/members"))
+                        .delete("/api/v1/chats/" + chatResponse.getId() + "/members"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("Пользователь с id = 1 покинул чат с id = 1"));
     }
@@ -392,19 +481,48 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
         doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).leaveChat(any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .delete("/api/v1/chats/" + chatDto.getId() + "/members"))
+                        .delete("/api/v1/chats/" + chatResponse.getId() + "/members"))
                 .andExpect(status().isForbidden())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
     @Test
+    @WithMockUser(roles = "USER")
+    // Список чатов текущего пользователя: чат, из которого он вышел, тоже
+    // в списке — со статусом LEFT (в него можно вернуться).
+    void getMyChats() throws Exception {
+        MyChatResponse chat = MyChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(2L))
+                .status(ParticipantStatus.LEFT)
+                .build();
+
+        when(chatService.getMyChats(any(Pageable.class))).thenReturn(List.of(chat));
+
+        mvc.perform(MockMvcRequestBuilders.get("/api/v1/chats/my"))
+                .andExpect(status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].createdAt").value("2024-03-19 16:58"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].lastMessage").value("Msg"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].memberIds[0]").value(2L))
+                .andExpect(MockMvcResultMatchers.jsonPath("$[0].status").value("LEFT"));
+    }
+
+    @Test
     @WithMockUser(roles = "ADMIN")
-    // Все чаты (только ADMIN).
+    // Список всех чатов доступен только администратору.
     void getAllChats() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -421,10 +539,21 @@ class ChatControllerTest {
                 .name("Alina")
                 .build();
 
-        ChatDto chatDto1 = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg1", user1.getId(), user2.getId(), Set.of(user1, user2));
-        ChatDto chatDto2 = new ChatDto(2L, LocalDateTime.parse("2024-03-20T16:58:22.014357700"), "Msg2", user2.getId(), user3.getId(), Set.of(user2, user3));
+        ChatResponse chatResponse1 = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg1")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
-        when(chatService.getAllChats(any())).thenReturn(List.of(chatDto1, chatDto2));
+        ChatResponse chatResponse2 = ChatResponse.builder()
+                .id(2L)
+                .createdAt(LocalDateTime.parse("2024-03-20T16:58:22.014357700"))
+                .lastMessage("Msg2")
+                .memberIds(List.of(user2.getId(), user3.getId()))
+                .build();
+
+        when(chatService.getAllChats(any())).thenReturn(List.of(chatResponse1, chatResponse2));
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chats"))
@@ -432,39 +561,19 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].createdAt").value("2024-03-19 16:58"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].lastMessage").value("Msg1"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.[0].firstUserId").value(user1.getId()))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.[0].secondUserId").value(user2.getId()))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.[0].memberIds[0]").value(user1.getId()))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.[0].memberIds[1]").value(user2.getId()))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].id").value(2))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].createdAt").value("2024-03-20 16:58"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].lastMessage").value("Msg2"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.[1].firstUserId").value(user2.getId()))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.[1].secondUserId").value(user3.getId()));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.[1].memberIds[0]").value(user2.getId()))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.[1].memberIds[1]").value(user3.getId()));
     }
 
     @Test
     @WithMockUser(roles = "USER")
     // Все чаты не-админом -> 403.
     void getAllChatsNotAdmin() throws Exception {
-        User user1 = User.builder()
-                .id(1L)
-                .name("Sergey")
-                .build();
-
-        User user2 = User.builder()
-                .id(2L)
-                .name("Ilya")
-                .build();
-
-        User user3 = User.builder()
-                .id(3L)
-                .name("Alina")
-                .build();
-
-        ChatDto chatDto1 = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg1", user1.getId(), user2.getId(), Set.of(user1, user2));
-        ChatDto chatDto2 = new ChatDto(2L, LocalDateTime.parse("2024-03-20T16:58:22.014357700"), "Msg2", user2.getId(), user3.getId(), Set.of(user2, user3));
-
-        when(chatService.getAllChats(any())).thenReturn(List.of(chatDto1, chatDto2));
-
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chats"))
                 .andExpect(status().isForbidden());
@@ -484,15 +593,33 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
-        MessageDto msg1Dto = new MessageDto(1L, 1L, "1 MSG", user1.getName(), LocalDateTime.parse("2024-03-19T16:58:22.014357700"));
-        MessageDto msg2Dto = new MessageDto(2L, 1L, "2 MSG", user2.getName(), LocalDateTime.parse("2024-03-19T16:59:22.014357700"));
+        MessageResponse msg1Response = MessageResponse.builder()
+                .id(1L)
+                .chatId(1L)
+                .text("1 MSG")
+                .senderName(user1.getName())
+                .sentAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .build();
 
-        when(chatService.getAllMessagesInChat(chatDto.getId())).thenReturn(List.of(msg1Dto,msg2Dto));
+        MessageResponse msg2Response = MessageResponse.builder()
+                .id(2L)
+                .chatId(1L)
+                .text("2 MSG")
+                .senderName(user2.getName())
+                .sentAt(LocalDateTime.parse("2024-03-19T16:59:22.014357700"))
+                .build();
+
+        when(chatService.getAllMessagesInChat(chatResponse.getId(), PageRequest.of(0, 10))).thenReturn(List.of(msg1Response, msg2Response));
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/chats/" + chatDto.getId() + "/messages"))
+                        .get("/api/v1/chats/" + chatResponse.getId() + "/messages"))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].id").value(1))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[0].chatId").value(1))
@@ -520,12 +647,17 @@ class ChatControllerTest {
                 .name("Ilya")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, LocalDateTime.parse("2024-03-19T16:58:22.014357700"), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = ChatResponse.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
+                .lastMessage("Msg")
+                .memberIds(List.of(user1.getId(), user2.getId()))
+                .build();
 
-        doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).getAllMessagesInChat(any());
+        doThrow(new ForbiddenException("Ошибка: доступ запрещён!")).when(chatService).getAllMessagesInChat(any(), any());
 
         mvc.perform(MockMvcRequestBuilders
-                        .get("/api/v1/chats/" + chatDto.getId() + "/messages"))
+                        .get("/api/v1/chats/" + chatResponse.getId() + "/messages"))
                 .andExpect(status().isForbidden())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }

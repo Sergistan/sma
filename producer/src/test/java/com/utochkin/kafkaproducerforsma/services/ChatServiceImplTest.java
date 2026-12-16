@@ -1,20 +1,27 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.kafkaproducerforsma.dto.ChatDto;
-import com.utochkin.kafkaproducerforsma.dto.MessageDto;
+import com.utochkin.kafkaproducerforsma.dto.request.CreateChatRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.ChatResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MyChatResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
+import com.utochkin.kafkaproducerforsma.exceptions.ChatNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.ChatMapper;
 import com.utochkin.kafkaproducerforsma.mappers.MessageMapper;
 import com.utochkin.kafkaproducerforsma.models.Chat;
+import com.utochkin.kafkaproducerforsma.models.ChatParticipant;
 import com.utochkin.kafkaproducerforsma.models.Message;
+import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
 import com.utochkin.kafkaproducerforsma.models.Role;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.ChatRepository;
 import com.utochkin.kafkaproducerforsma.repository.MessageRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
+import com.utochkin.kafkaproducerforsma.security.AdminAccessChecker;
+import com.utochkin.kafkaproducerforsma.security.CurrentUserProvider;
 import com.utochkin.kafkaproducerforsma.services.impl.ChatServiceImpl;
-import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +41,13 @@ import java.util.*;
 
 import static org.mockito.Mockito.*;
 
+/**
+ * Правила чатов: чат между двумя друзьями, не более одного чата на пару.
+ *
+ * Главное правило, которое проверяет этот тест: выход из чата не удаляет
+ * связь, а помечает её статусом LEFT. Поэтому чат пары находится всегда
+ * (findCommonChat), а вернуться в него может только тот, кто его покинул.
+ */
 @ExtendWith(MockitoExtension.class)
 class ChatServiceImplTest {
 
@@ -48,14 +62,25 @@ class ChatServiceImplTest {
     @Mock
     private MessageMapper messageMapper;
     @Mock
-    private UserService userService;
-    @Mock
     private UserRepository userRepository;
+    @Mock
+    private AdminAccessChecker adminAccessChecker;
+    @Mock
+    private CurrentUserProvider currentUserProvider;
     @Mock
     private SecurityContext securityContext;
     @Mock
     private Authentication authentication;
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+    // SecurityContextHolder — thread-local: контекст, оставленный после
+    // теста, «протекает» в тесты, идущие позже в том же потоке (JwtTokenFilter
+    // в MockMvc пишет аутентификацию в оставленный мок — и она теряется).
+    // Чистим после каждого теста.
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     // Участник получает чат.
@@ -82,11 +107,12 @@ class ChatServiceImplTest {
 
         Chat chat = Chat.builder()
                 .id(1L)
-                .users(Set.of(user1, user2))
                 .lastMessage("Msg")
                 .build();
+        chat.addParticipant(user1);
+        chat.addParticipant(user2);
 
-        ChatDto chatDto = new ChatDto(1L, null, "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
+        ChatResponse chatResponse = new ChatResponse(1L, null, "Msg", List.of(user1.getId(), user2.getId()));
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
@@ -94,14 +120,11 @@ class ChatServiceImplTest {
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
-        Assertions.assertTrue(chat.getUsers().contains(user1));
+        Assertions.assertEquals(ParticipantStatus.ACTIVE, participantOf(chat, user1).getStatus());
 
-        when(chatMapper.toDto(chat)).thenReturn(chatDto);
+        when(chatMapper.toResponse(chat)).thenReturn(chatResponse);
 
-        when(chatService.getLastMessage(chat.getId())).thenReturn(chat.getLastMessage());
-        chatDto.setLastMessage(chat.getLastMessage());
-
-        Assertions.assertEquals(chatDto, chatService.getChatById(chat.getId()));
+        Assertions.assertEquals(chatResponse, chatService.getChatById(chat.getId()));
     }
 
     @Test
@@ -119,9 +142,40 @@ class ChatServiceImplTest {
 
         Chat chat = Chat.builder()
                 .id(1L)
-                .users(new HashSet<>())
                 .lastMessage("Msg")
                 .build();
+
+        doReturn(user1.getName()).when(authentication).getName();
+        doReturn(authentication).when(securityContext).getAuthentication();
+        SecurityContextHolder.setContext(securityContext);
+
+        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
+
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getChatById(chat.getId()));
+    }
+
+    @Test
+    // Вышедший из чата доступа к переписке не получает: его участие
+    // помечено LEFT, а активным участником он уже не является.
+    void getChatByIdAccessDeniedForLeftParticipant() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .role(Role.ROLE_USER)
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .role(Role.ROLE_USER)
+                .build();
+
+        Chat chat = Chat.builder()
+                .id(1L)
+                .lastMessage("Msg")
+                .build();
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+        chat.addParticipant(user2);
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
@@ -142,7 +196,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(Collections.emptySet())
                 .build();
 
         User user2 = User.builder()
@@ -152,35 +205,28 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(Collections.emptySet())
                 .build();
 
         user1.addFriend(user2);
         user2.addFriend(user1);
 
-        ChatDto chatDto = new ChatDto(1L, null, "Msg", user1.getId(), user2.getId(), null);
+        CreateChatRequest request = new CreateChatRequest(user1.getId(), user2.getId());
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        when(userService.getById(chatDto.getFirstUserId())).thenReturn(user1);
-        when(userService.getById(chatDto.getSecondUserId())).thenReturn(user2);
+        // createChat блокирует строки участников в порядке возрастания id.
+        when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
 
         Assertions.assertEquals(user1.getFriends(), Set.of(user2));
-        Assertions.assertFalse(user1.getChats().stream().anyMatch(chat -> user2.getChats().contains(chat)));
 
-        Chat chat = new Chat(1L, LocalDateTime.now(), "Msg", Set.of(user1, user2), Collections.emptyList());
+        ChatResponse chatResponse = new ChatResponse(1L, LocalDateTime.now(), "Msg", List.of(user1.getId(), user2.getId()));
 
-        when(chatMapper.toChat(chatDto)).thenReturn(chat);
+        when(chatMapper.toResponse(any(Chat.class))).thenReturn(chatResponse);
 
-        chatRepository.save(chat);
-
-        ChatDto newChatDto = new ChatDto(1L, chat.getCreatedAt(), "Msg", user1.getId(), user2.getId(), Set.of(user1, user2));
-
-        when(chatMapper.toDto(chat)).thenReturn(newChatDto);
-
-        Assertions.assertEquals(newChatDto, chatService.createChat(chatDto));
+        Assertions.assertEquals(chatResponse, chatService.createChat(request));
     }
 
     @Test
@@ -203,7 +249,7 @@ class ChatServiceImplTest {
                 .name("Alina")
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, null, "Msg", user1.getId(), user2.getId(), null);
+        CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
 
         user1.addFriend(user2);
         user2.addFriend(user1);
@@ -212,8 +258,8 @@ class ChatServiceImplTest {
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        when(userService.getById(chatDto.getFirstUserId())).thenReturn(user1);
-        when(userService.getById(chatDto.getSecondUserId())).thenReturn(user2);
+        when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
 
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.createChat(chatDto));
     }
@@ -233,57 +279,110 @@ class ChatServiceImplTest {
                 .friends(new HashSet<>())
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, null, "Msg", user1.getId(), user2.getId(), null);
+        CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        when(userService.getById(chatDto.getFirstUserId())).thenReturn(user1);
-        when(userService.getById(chatDto.getSecondUserId())).thenReturn(user2);
+        when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
 
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.createChat(chatDto));
     }
 
     @Test
-    // Повторное создание чата -> BadInputData.
+    // Чат «с самим собой» -> BadInputData ещё до обращений к БД.
+    void createChatYourself() {
+        CreateChatRequest chatDto = new CreateChatRequest(1L, 1L);
+        Assertions.assertThrows(BadInputDataException.class, () -> chatService.createChat(chatDto));
+    }
+
+    @Test
+    // Повторное создание чата активным участником -> BadInputData.
     void createChatAlreadyHaveChat() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
-                .users(new HashSet<>())
                 .lastMessage("Msg")
-                .users(Set.of(user1, user2))
                 .build();
+        chat.addParticipant(user1);
+        chat.addParticipant(user2);
 
         user1.addFriend(user2);
         user2.addFriend(user1);
-        user1.setChats(Set.of(chat));
-        user2.setChats(Set.of(chat));
+        // Общий чат существует — репозиторий находит его одним запросом.
+        when(chatRepository.findCommonChat(user1.getId(), user2.getId())).thenReturn(Optional.of(chat));
 
-        ChatDto chatDto = new ChatDto(1L, null, "Msg", user1.getId(), user2.getId(), null);
+        CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        when(userService.getById(chatDto.getFirstUserId())).thenReturn(user1);
-        when(userService.getById(chatDto.getSecondUserId())).thenReturn(user2);
+        when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
 
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.createChat(chatDto));
+    }
+
+    @Test
+    // Чат пары уже есть, а текущий пользователь из него вышел: второй чат
+    // не создаётся — пользователь возвращается в существующий (тот же
+    // chatId, та же история сообщений).
+    void createChatReturnsLeftUserToExistingChat() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .friends(new HashSet<>())
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .friends(new HashSet<>())
+                .build();
+
+        Chat chat = Chat.builder()
+                .id(1L)
+                .lastMessage("Msg")
+                .build();
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+        chat.addParticipant(user2);
+
+        user1.addFriend(user2);
+        user2.addFriend(user1);
+
+        when(chatRepository.findCommonChat(user1.getId(), user2.getId())).thenReturn(Optional.of(chat));
+
+        CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
+
+        doReturn(user1.getName()).when(authentication).getName();
+        doReturn(authentication).when(securityContext).getAuthentication();
+        SecurityContextHolder.setContext(securityContext);
+
+        when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
+
+        ChatResponse chatResponse = new ChatResponse(1L, null, "Msg", List.of(user1.getId(), user2.getId()));
+        when(chatMapper.toResponse(chat)).thenReturn(chatResponse);
+
+        Assertions.assertEquals(chatResponse, chatService.createChat(chatDto));
+        // Участие восстановлено, а второй чат не создавался.
+        Assertions.assertEquals(ParticipantStatus.ACTIVE, participantOf(chat, user1).getStatus());
+        Assertions.assertNull(participantOf(chat, user1).getLeftAt());
+        verify(chatRepository, never()).save(any(Chat.class));
     }
 
     @Test
@@ -296,7 +395,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -306,29 +404,24 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(Set.of(user1, user2))
-                .messages(Collections.emptyList())
                 .build();
+        chat.addParticipant(user1);
+        chat.addParticipant(user2);
 
         user1.addFriend(user2);
         user2.addFriend(user1);
-        user1.setChats(Set.of(chat));
-        user2.setChats(Set.of(chat));
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
-
-        Assertions.assertFalse(chat.getUsers().stream().map(User::getName).noneMatch(x -> x.equals(user1.getName())));
 
         chatService.deleteChatById(chat.getId());
 
@@ -345,7 +438,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -355,20 +447,17 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(Set.of(user2))
-                .messages(Collections.emptyList())
                 .build();
+        chat.addParticipant(user2);
 
         user1.addFriend(user2);
         user2.addFriend(user1);
-        user2.setChats(Set.of(chat));
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
@@ -380,66 +469,43 @@ class ChatServiceImplTest {
     }
 
     @Test
-    // Друг вступает в чат.
-    void joinChat() {
+    // Удалить чат может и вышедший из него участник: разрыв дружбы
+    // приходит как раз от того, кто мог уже покинуть чат.
+    void deleteChatByIdAllowedForLeftParticipant() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .password(passwordEncoder.encode("111"))
-                .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
-                .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .password(passwordEncoder.encode("222"))
-                .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
-                .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(new HashSet<>())
-                .messages(Collections.emptyList())
                 .build();
-
-        user1.addFriend(user2);
-        user2.addFriend(user1);
-        user2.setChats(Set.of(chat));
-        chat.setUsers(Set.of(user2));
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+        chat.addParticipant(user2);
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
-        Assertions.assertTrue(chat.getUsers().size() != 2);
-        Assertions.assertTrue(user2.getFriends().contains(user1));
+        chatService.deleteChatById(chat.getId());
 
-        Set<User> usersOfChat = new HashSet<>();
-        usersOfChat.add(user1);
-        chat.setUsers(usersOfChat);
-
-        Set<User> usersOfChat1 = new HashSet<>();
-        usersOfChat1.add(user2);
-        chat.setUsers(usersOfChat1);
-
-        Assertions.assertEquals(user1.getId(), chatService.joinChat(chat.getId()));
-        verify(chatRepository, times(1)).save(chat);
+        verify(chatRepository, times(1)).deleteById(chat.getId());
     }
 
     @Test
-    // Чат уже заполнен двумя -> BadInputData.
-    void joinChatAlreadyHaveThisChat() {
+    // Возврат в чат: вышедший участник восстанавливает своё участие.
+    void joinChatReturnsLeftParticipant() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
@@ -447,7 +513,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -457,34 +522,117 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(new HashSet<>())
-                .messages(Collections.emptyList())
                 .build();
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+        chat.addParticipant(user2);
 
         user1.addFriend(user2);
         user2.addFriend(user1);
-        user1.setChats(Set.of(chat));
-        user2.setChats(Set.of(chat));
-        chat.setUsers(Set.of(user1, user2));
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        when(currentUserProvider.currentUser()).thenReturn(user1);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
 
-        when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
+        Assertions.assertTrue(user2.getFriends().contains(user1));
+
+        Assertions.assertEquals(user1.getId(), chatService.joinChat(chat.getId()));
+        Assertions.assertEquals(ParticipantStatus.ACTIVE, participantOf(chat, user1).getStatus());
+        Assertions.assertNull(participantOf(chat, user1).getLeftAt());
+    }
+
+    @Test
+    // Активный участник не вступает повторно -> BadInputData.
+    void joinChatAlreadyMember() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .password(passwordEncoder.encode("222"))
+                .email("dzaga73i98@gmail.com")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .build();
+
+        Chat chat = Chat.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Msg")
+                .build();
+        chat.addParticipant(user2);
+
+        user1.addFriend(user2);
+        user2.addFriend(user1);
+
+        when(currentUserProvider.currentUser()).thenReturn(user2);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
+
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.joinChat(chat.getId()));
     }
 
     @Test
-    // Не-друг не вступает -> Forbidden.
+    // Посторонний в чат не вступает: вернуться может только тот, кто этот
+    // чат покинул, — иначе у пары появился бы второй чат.
+    void joinChatForeignUserForbidden() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .password(passwordEncoder.encode("222"))
+                .email("dzaga73i98@gmail.com")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .build();
+
+        User user3 = User.builder()
+                .id(3L)
+                .name("Alina")
+                .password(passwordEncoder.encode("333"))
+                .email("umamimi@ya.com")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .build();
+
+        Chat chat = Chat.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Msg")
+                .build();
+        chat.addParticipant(user2);
+
+        user3.addFriend(user2);
+        user2.addFriend(user3);
+
+        when(currentUserProvider.currentUser()).thenReturn(user3);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
+
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.joinChat(chat.getId()));
+    }
+
+    @Test
+    // Разрыв дружбы до возвращения -> Forbidden: в чат возвращаются только
+    // друзья.
     void joinChatUserCantJoinInThisChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -493,7 +641,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -503,31 +650,25 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(new HashSet<>())
-                .messages(Collections.emptyList())
                 .build();
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+        chat.addParticipant(user2);
 
-        user1.setChats(Set.of(chat));
-        chat.setUsers(Set.of(user1));
+        when(currentUserProvider.currentUser()).thenReturn(user1);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
 
-        doReturn(user2.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.joinChat(chat.getId()));
     }
 
     @Test
-    // Выход из чата.
+    // Выход из чата: строка участия остаётся, ей ставится статус LEFT.
     void leaveChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -536,7 +677,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -546,41 +686,29 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(new HashSet<>())
-                .messages(Collections.emptyList())
                 .build();
+        chat.addParticipant(user1);
+        chat.addParticipant(user2);
 
         user1.addFriend(user2);
         user2.addFriend(user1);
 
-        Set<User> userSet = new HashSet<>();
-        userSet.add(user1);
-        userSet.add(user2);
-        chat.setUsers(userSet);
+        when(currentUserProvider.currentUser()).thenReturn(user1);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
-
-        Set<User> usersOfChat = new HashSet<>();
-        usersOfChat.add(user1);
-        usersOfChat.add(user2);
-        chat.setUsers(usersOfChat);
-
-        Assertions.assertTrue(chat.getUsers().contains(user1));
+        Assertions.assertEquals(ParticipantStatus.ACTIVE, participantOf(chat, user1).getStatus());
 
         Assertions.assertEquals(user1.getId(), chatService.leaveChat(chat.getId()));
-        verify(chatRepository, times(1)).save(chat);
+        // Связь не удалена — статус участника LEFT.
+        Assertions.assertEquals(ParticipantStatus.LEFT, participantOf(chat, user1).getStatus());
+        Assertions.assertNotNull(participantOf(chat, user1).getLeftAt());
+        // Второй участник в чате остался — чат жив.
         verify(chatRepository, never()).deleteById(chat.getId());
     }
 
@@ -594,7 +722,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -604,30 +731,53 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(Set.of(user1))
-                .messages(Collections.emptyList())
                 .build();
+        chat.addParticipant(user1);
 
-
-        doReturn(user2.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user2.getName())).thenReturn(Optional.of(user2));
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
+        when(currentUserProvider.currentUser()).thenReturn(user2);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
 
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.leaveChat(chat.getId()));
     }
 
     @Test
-    // Последний вышел — чат удалён.
+    // Повторный выход из чата -> BadInputData.
+    void leaveChatTwice() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .role(Role.ROLE_USER)
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .role(Role.ROLE_USER)
+                .build();
+
+        Chat chat = Chat.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Msg")
+                .build();
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+        chat.addParticipant(user2);
+
+        when(currentUserProvider.currentUser()).thenReturn(user1);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
+
+        Assertions.assertThrows(BadInputDataException.class, () -> chatService.leaveChat(chat.getId()));
+    }
+
+    @Test
+    // Активных участников не осталось — чат удаляется: пара освобождается
+    // для нового чата.
     void leaveChatWhenChatIsEmpty() {
         User user1 = User.builder()
                 .id(1L)
@@ -636,7 +786,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -646,34 +795,24 @@ class ChatServiceImplTest {
                 .email("dzaga73i98@gmail.com")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(new HashSet<>())
-                .messages(Collections.emptyList())
                 .build();
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+        chat.addParticipant(user2);
 
         user1.addFriend(user2);
         user2.addFriend(user1);
 
-        Set<User> userSet = new HashSet<>();
-        userSet.add(user1);
-        chat.setUsers(userSet);
+        when(currentUserProvider.currentUser()).thenReturn(user2);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
-
-        Assertions.assertEquals(user1.getId(), chatService.leaveChat(chat.getId()));
+        Assertions.assertEquals(user2.getId(), chatService.leaveChat(chat.getId()));
         verify(chatRepository, times(1)).deleteById(chat.getId());
-        verify(chatRepository, never()).save(chat);
     }
 
     @Test
@@ -685,26 +824,21 @@ class ChatServiceImplTest {
                 .password(passwordEncoder.encode("111"))
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
-                .friends(new HashSet<>())
-                .chats(new HashSet<>())
+                .friends(Collections.emptySet())
+                .followers(Collections.emptySet())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(Set.of(user1))
-                .messages(Collections.emptyList())
                 .build();
-
-        user1.setChats(Set.of(chat));
+        chat.addParticipant(user1);
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
-
-        Assertions.assertTrue(chat.getUsers().stream().map(User::getName).anyMatch(x -> x.equals(user1.getName())));
+        when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(true);
 
         when(messageRepository.getLastMessageFromChat(chat.getId())).thenReturn(chat.getLastMessage());
 
@@ -717,31 +851,39 @@ class ChatServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(Set.of(user2))
-                .messages(Collections.emptyList())
                 .build();
-
-        user2.setChats(Set.of(chat));
+        chat.addParticipant(user2);
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
+        when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(false);
+        when(chatRepository.existsById(chat.getId())).thenReturn(true);
 
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getLastMessage(chat.getId()));
+    }
+
+    @Test
+    // Чата нет вовсе -> 404 (не 403).
+    void getLastMessageChatNotFound() {
+        doReturn("Sergey").when(authentication).getName();
+        doReturn(authentication).when(securityContext).getAuthentication();
+        SecurityContextHolder.setContext(securityContext);
+        when(chatRepository.isParticipant(1L, "Sergey", ParticipantStatus.ACTIVE)).thenReturn(false);
+        when(chatRepository.existsById(1L)).thenReturn(false);
+
+        Assertions.assertThrows(ChatNotFoundException.class, () -> chatService.getLastMessage(1L));
     }
 
     @Test
@@ -754,7 +896,6 @@ class ChatServiceImplTest {
                 .email("sergistan.utochkin@yandex.ru")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Message msg1 = new Message(1L, "1 MSG", LocalDateTime.now(), user1, null);
@@ -764,29 +905,27 @@ class ChatServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(Set.of(user1))
-                .messages(List.of(msg1, msg2))
                 .build();
+        chat.addParticipant(user1);
 
-        user1.setChats(Set.of(chat));
         msg1.setChat(chat);
         msg2.setChat(chat);
 
-        MessageDto msg1Dto = new MessageDto(1L, 1L, "1 MSG", msg1.getSender().getName(), msg1.getSentAt());
-        MessageDto msg2Dto = new MessageDto(2L, 1L, "2 MSG", msg2.getSender().getName(), msg2.getSentAt());
+        MessageResponse msg1Dto = new MessageResponse(1L, 1L, "1 MSG", msg1.getSender().getName(), msg1.getSentAt());
+        MessageResponse msg2Dto = new MessageResponse(2L, 1L, "2 MSG", msg2.getSender().getName(), msg2.getSentAt());
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
+        when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(true);
 
-        Assertions.assertTrue(chat.getUsers().stream().map(User::getName).anyMatch(x -> x.equals(user1.getName())));
+        List<Message> history = List.of(msg1, msg2);
 
-        when(messageRepository.getAllMessagesInChat(chat.getId())).thenReturn(chat.getMessages());
+        when(messageRepository.getMessagesInChat(chat.getId(), PageRequest.of(0, 10))).thenReturn(new PageImpl<>(history));
 
-        when(messageMapper.toListDto(chat.getMessages())).thenReturn(List.of(msg1Dto, msg2Dto));
+        when(messageMapper.toListResponse(history)).thenReturn(List.of(msg1Dto, msg2Dto));
 
-        Assertions.assertEquals(List.of(msg1Dto, msg2Dto), chatService.getAllMessagesInChat(chat.getId()));
+        Assertions.assertEquals(List.of(msg1Dto, msg2Dto), chatService.getAllMessagesInChat(chat.getId(), PageRequest.of(0, 10)));
     }
 
     @Test
@@ -795,31 +934,27 @@ class ChatServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg")
-                .users(Set.of(user2))
-                .messages(Collections.emptyList())
                 .build();
-
-        user2.setChats(Set.of(chat));
+        chat.addParticipant(user2);
 
         doReturn(user1.getName()).when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
-        when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
+        when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(false);
+        when(chatRepository.existsById(chat.getId())).thenReturn(true);
 
-        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllMessagesInChat(chat.getId()));
+        Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllMessagesInChat(chat.getId(), PageRequest.of(0, 10)));
     }
 
     @Test
@@ -830,7 +965,6 @@ class ChatServiceImplTest {
                 .name("Sergey")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
@@ -838,7 +972,6 @@ class ChatServiceImplTest {
                 .name("Ilya")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         User user3 = User.builder()
@@ -846,86 +979,113 @@ class ChatServiceImplTest {
                 .name("Alina")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .chats(new HashSet<>())
-                .build();
-
-        User user4 = User.builder()
-                .id(4L)
-                .name("Tom")
-                .role(Role.ROLE_ADMIN)
-                .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
         Chat chat1 = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg1")
-                .users(Set.of(user1, user2))
-                .messages(Collections.emptyList())
                 .build();
+        chat1.addParticipant(user1);
+        chat1.addParticipant(user2);
 
         Chat chat2 = Chat.builder()
                 .id(2L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg2")
-                .users(Set.of(user1, user3))
-                .messages(Collections.emptyList())
                 .build();
+        chat2.addParticipant(user1);
+        chat2.addParticipant(user3);
 
         user1.addFriend(user2);
         user2.addFriend(user1);
         user1.addFriend(user3);
         user3.addFriend(user1);
-        user1.setChats(Set.of(chat1));
-        user2.setChats(Set.of(chat1));
-        user1.setChats(Set.of(chat2));
-        user3.setChats(Set.of(chat2));
 
-        ChatDto chatDto1 = new ChatDto(1L, chat1.getCreatedAt(), "Msg1", user1.getId(), user2.getId(), Set.of(user1, user2));
-        ChatDto chatDto2 = new ChatDto(1L, chat2.getCreatedAt(), "Msg2", user1.getId(), user3.getId(), Set.of(user1, user3));
+        ChatResponse chatDto1 = new ChatResponse(1L, chat1.getCreatedAt(), "Msg1", List.of(user1.getId(), user2.getId()));
+        ChatResponse chatDto2 = new ChatResponse(1L, chat2.getCreatedAt(), "Msg2", List.of(user1.getId(), user3.getId()));
 
-        doReturn(user4.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.getAllNameAdmins()).thenReturn(List.of(user4.getName()));
-
+        // Мок проверки прав по умолчанию пропускает администратора.
         when(chatRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(chat1, chat2)));
 
-        when(chatMapper.toListDto(List.of(chat1, chat2))).thenReturn(List.of(chatDto1, chatDto2));
+        when(chatMapper.toListResponse(List.of(chat1, chat2))).thenReturn(List.of(chatDto1, chatDto2));
 
         Assertions.assertEquals(List.of(chatDto1, chatDto2), chatService.getAllChats(PageRequest.of(0, 10)));
     }
 
     @Test
-    // Не-админ -> Forbidden.
-    void getAllChatsAccessDenied() {
+    // Чаты текущего пользователя: и активные, и те, из которых он вышел.
+    // У каждого — свой статус участия: вышедший знает, что чат можно открыть
+    // заново (POST /chats/{chatId}/members).
+    void getMyChats() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
                 .role(Role.ROLE_USER)
-                .friends(new HashSet<>())
-                .chats(new HashSet<>())
                 .build();
 
-        Chat chat1 = Chat.builder()
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .role(Role.ROLE_USER)
+                .build();
+
+        Chat activeChat = Chat.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Msg1")
-                .users(Set.of(user1))
-                .messages(Collections.emptyList())
                 .build();
+        activeChat.addParticipant(user1);
+        activeChat.addParticipant(user2);
 
+        Chat leftChat = Chat.builder()
+                .id(2L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Msg2")
+                .build();
+        leftChat.addParticipant(user1, ParticipantStatus.LEFT);
+        leftChat.addParticipant(user2);
 
-        user1.setChats(Set.of(chat1));
+        when(currentUserProvider.currentUser()).thenReturn(user1);
+        when(chatRepository.findChatsOfUser(user1.getId(), PageRequest.of(0, 10)))
+                .thenReturn(new PageImpl<>(List.of(activeChat, leftChat)));
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        when(chatMapper.toMyResponse(activeChat, ParticipantStatus.ACTIVE))
+                .thenReturn(MyChatResponse.builder()
+                        .id(1L)
+                        .memberIds(List.of(user1.getId(), user2.getId()))
+                        .status(ParticipantStatus.ACTIVE)
+                        .build());
+        when(chatMapper.toMyResponse(leftChat, ParticipantStatus.LEFT))
+                .thenReturn(MyChatResponse.builder()
+                        .id(2L)
+                        .memberIds(List.of(user2.getId()))
+                        .status(ParticipantStatus.LEFT)
+                        .build());
 
-        when(userRepository.getAllNameAdmins()).thenReturn(List.of("Tom"));
+        List<MyChatResponse> chats = chatService.getMyChats(PageRequest.of(0, 10));
+
+        Assertions.assertEquals(2, chats.size());
+        Assertions.assertEquals(ParticipantStatus.ACTIVE, chats.get(0).getStatus());
+        Assertions.assertEquals(ParticipantStatus.LEFT, chats.get(1).getStatus());
+        // Вышедшего в составе чата нет — он не участник переписки.
+        Assertions.assertEquals(List.of(user2.getId()), chats.get(1).getMemberIds());
+    }
+
+    @Test
+    // Не-админ -> Forbidden.
+    void getAllChatsAccessDenied() {
+        // Проверка прав отклоняет не-администратора.
+        doThrow(ForbiddenException.class).when(adminAccessChecker).checkAdminAccess();
 
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllChats(PageRequest.of(0, 10)));
+    }
+
+    // Строка участия пользователя в чате.
+    private static ChatParticipant participantOf(Chat chat, User user) {
+        return chat.getParticipants().stream()
+                .filter(participant -> participant.getUser().getId().equals(user.getId()))
+                .findFirst()
+                .orElseThrow();
     }
 }
