@@ -1,19 +1,21 @@
 package com.utochkin.kafkaproducerforsma.services.impl;
 
-import com.utochkin.common.dto.PostDto;
+import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
-import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.PostMapper;
 import com.utochkin.kafkaproducerforsma.models.Post;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.outbox.OutboxService;
 import com.utochkin.kafkaproducerforsma.repository.PostRepository;
-import com.utochkin.kafkaproducerforsma.repository.UserRepository;
-import com.utochkin.kafkaproducerforsma.security.SecurityUtils;
+import com.utochkin.kafkaproducerforsma.security.AdminAccessChecker;
+import com.utochkin.kafkaproducerforsma.security.CurrentUserProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.PostService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
@@ -35,7 +37,13 @@ import java.util.List;
  * Presigned-ссылки на картинки не хранятся: они протухают, поэтому при
  * каждой выдаче поста генерируется свежая (подпись HMAC локальная, без
  * сетевого вызова — операция дешёвая).
+ *
+ * Кэш обновляется и сбрасывается при возврате метода — до коммита:
+ * откат транзакции после успешного метода оставил бы в Redis новое
+ * значение до конца TTL (мизерная вероятность, задокументированная
+ * цена @CachePut/@CacheEvict).
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -43,11 +51,14 @@ public class PostServiceImpl implements PostService {
 
     private final PostMapper postMapper;
     private final PostRepository postRepository;
-    private final UserRepository userRepository;
     // Хранение картинок инкапсулировано в отдельном сервисе.
     private final ImageStorageService imageStorageService;
     // Outbox: событие коммитится атомарно с постом, шлёт его релей.
     private final OutboxService outboxService;
+    // Общая проверка прав администратора (одна на User/Chat/Post сервисы).
+    private final AdminAccessChecker adminAccessChecker;
+    // Текущий аутентифицированный пользователь (общий компонент сервисов).
+    private final CurrentUserProvider currentUserProvider;
 
     // Топик уведомлений о постах (sma.kafka.topic-notification-user).
     @Value("${sma.kafka.topic-notification-user}")
@@ -55,14 +66,15 @@ public class PostServiceImpl implements PostService {
 
     // Создание поста: автор — владелец токена, картинка (если есть) — в хранилище.
     @Override
-    public PostDto createPost(PostDto postDto, MultipartFile file) {
-        Post createdPost = postMapper.toEntity(postDto);
-        // Автором поста может быть только владелец токена, а не отправитель DTO:
+    public PostResponse createPost(PostRequest request, MultipartFile file) {
+        Post createdPost = postMapper.toEntity(request);
+        // Автором поста может быть только владелец токена, а не отправитель запроса:
         // имя аутентифицированного пользователя берём из контекста security.
-        User author = currentUser();
+        User author = currentUserProvider.currentUser();
         createdPost.setImageName(resolveImageName(file));
         createdPost.setUser(author);
         postRepository.save(createdPost);
+        log.info("Пост id={} создан пользователем id={}", createdPost.getId(), author.getId());
         return publishPostEvent(author, createdPost);
     }
 
@@ -71,34 +83,37 @@ public class PostServiceImpl implements PostService {
     @Transactional(readOnly = true)
     @Cacheable(value = "PostService::getPost", key = "#postId")
     @Override
-    public PostDto getPost(Long postId) {
+    public PostResponse getPost(Long postId) {
         Post post = postRepository.findById(postId).orElseThrow(PostNotFoundException::new);
-        PostDto postDto = postMapper.toDto(post);
-        refreshImageLink(postDto);
-        return postDto;
+        return toResponseWithFreshLink(post);
     }
 
     // Изменение поста (только автор): с новым файлом картинка заменяется,
     // без файла — сохраняется прежняя (правка текста не стирает изображение).
+    // created_at — дата создания и при правке не сбрасывается (mapper.update
+    // его игнорирует), иначе пост «прыгал» бы в начало ленты. Сущность
+    // managed — правки закоммитит dirty checking, явного save нет.
     @CachePut(value = "PostService::getPost", key = "#postId")
     @Override
-    public PostDto updatePost(Long postId, PostDto postDto, MultipartFile file) {
-        Post oldPost = requireOwnedPost(postId);
-        Post updatedPost = postMapper.toEntity(postDto);
-        String updatedImageName = resolveImageName(file);
-        if (updatedImageName == null) {
-            updatedImageName = oldPost.getImageName();
-        }
-        updatedPost.setImageName(updatedImageName);
+    public PostResponse updatePost(Long postId, PostRequest request, MultipartFile file) {
+        Post post = requireOwnedPost(postId);
 
-        // Старая картинка удаляется из хранилища только при замене на новую.
-        if (oldPost.getImageName() != null && !oldPost.getImageName().equals(updatedImageName)) {
-            imageStorageService.deleteImage(oldPost.getImageName());
+        String newImageName = resolveImageName(file);
+        String oldImageName = post.getImageName();
+        if (newImageName == null) {
+            newImageName = oldImageName;
         }
-        updatedPost.setId(postId);
-        updatedPost.setUser(oldPost.getUser());
-        postRepository.save(updatedPost);
-        return publishPostEvent(oldPost.getUser(), updatedPost);
+
+        postMapper.update(post, request);
+        post.setImageName(newImageName);
+
+        // Старая картинка удаляется из хранилища только при замене на новую —
+        // и только после коммита: откат оставил бы пост с битой ссылкой.
+        if (oldImageName != null && !oldImageName.equals(newImageName)) {
+            deleteImageAfterCommit(oldImageName);
+        }
+
+        return publishPostEvent(post.getUser(), post);
     }
 
     // Удаление поста (только автора) вместе с картинкой; кэш сбрасывается.
@@ -106,10 +121,15 @@ public class PostServiceImpl implements PostService {
     @Override
     public Long deletePost(Long postId) {
         Post post = requireOwnedPost(postId);
-        if (post.getImageName() != null) {
-            imageStorageService.deleteImage(post.getImageName());
-        }
         postRepository.delete(post);
+        // Картинка удаляется после коммита: откат транзакции после удаления
+        // оставил бы пост со ссылкой на уже удалённый файл. Худший исход
+        // при сбое после коммита — «сирота» в хранилище, это лучше битой
+        // ссылки.
+        if (post.getImageName() != null) {
+            deleteImageAfterCommit(post.getImageName());
+        }
+        log.info("Пост id={} удалён", post.getId());
         return post.getId();
     }
 
@@ -117,44 +137,35 @@ public class PostServiceImpl implements PostService {
     // текущий пользователь.
     @Transactional(readOnly = true)
     @Override
-    public List<PostDto> getFeed(Pageable pageable) {
-        User user = currentUser();
+    public List<PostResponse> getFeed(Pageable pageable) {
+        User user = currentUserProvider.currentUser();
         Page<Post> posts = postRepository.getLastPostsFollowers(user.getId(), pageable);
-        List<PostDto> result = postMapper.toListDto(posts.getContent());
-        refreshImageLinks(result);
-        return result;
+        return posts.getContent().stream()
+                .map(this::toResponseWithFreshLink)
+                .toList();
     }
 
     // Все посты всех пользователей (только администратор), постранично.
     @Transactional(readOnly = true)
     @Override
-    public List<PostDto> getAllPosts(Pageable pageable) {
-        checkAdminAccess();
-        List<PostDto> result = postMapper.toListDto(postRepository.findAll(pageable).getContent());
-        refreshImageLinks(result);
-        return result;
+    public List<PostResponse> getAllPosts(Pageable pageable) {
+        adminAccessChecker.checkAdminAccess();
+        return postRepository.findAll(pageable).getContent().stream()
+                .map(this::toResponseWithFreshLink)
+                .toList();
     }
 
-    // Пост может менять/удалять только его автор: возвращает пост после проверки.
-    public Post requireOwnedPost(Long postId) throws ForbiddenException, PostNotFoundException {
+    // Пост может менять/удалять только его автор: возвращает пост после
+    // проверки. Сравнение по id: пользователь и так загружен провайдером,
+    // а идентичность по id устойчивее совпадения имён. user_id поста
+    // nullable (FK ON DELETE SET NULL): пост-сирота не принадлежит никому.
+    private Post requireOwnedPost(Long postId) {
         Post post = postRepository.findById(postId).orElseThrow(PostNotFoundException::new);
-        if (!SecurityUtils.currentUsername().equals(post.getUser().getName())) {
+        User currentUser = currentUserProvider.currentUser();
+        if (post.getUser() == null || !post.getUser().getId().equals(currentUser.getId())) {
             throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
         return post;
-    }
-
-    // Все посты может читать только администратор.
-    public void checkAdminAccess() throws ForbiddenException {
-        String username = SecurityUtils.currentUsername();
-        if (userRepository.getAllNameAdmins().stream().noneMatch(x -> x.equals(username))) {
-            throw new ForbiddenException("Ошибка: доступ запрещён!");
-        }
-    }
-
-    // Текущий (аутентифицированный) пользователь; 404, если его нет в БД.
-    private User currentUser() {
-        return userRepository.findByName(SecurityUtils.currentUsername()).orElseThrow(UserNotFoundException::new);
     }
 
     // Загружает картинку в хранилище и возвращает её имя; null — если файла нет.
@@ -169,32 +180,39 @@ public class PostServiceImpl implements PostService {
         return fileName;
     }
 
-    // DTO поста со свежей presigned-ссылкой + событие в outbox (той же
-    // транзакцией, что и пост): в ответ, в Kafka-событие (для письма) и в кэш.
-    private PostDto publishPostEvent(User author, Post post) {
-        PostDto postDto = postMapper.toDto(post);
-        refreshImageLink(postDto);
-        outboxService.append(topicNotification, author.getId(), postDto);
-        return postDto;
+    // Ответ клиенту + событие в outbox (той же транзакцией, что и пост):
+    // событие уходит в Kafka (для письма), ответ — в тело HTTP и в кэш.
+    private PostResponse publishPostEvent(User author, Post post) {
+        String imageLink = presignedUrlOrNull(post.getImageName());
+
+        PostCreatedEvent event = postMapper.toEvent(post);
+        event.setImageLink(imageLink);
+        outboxService.append(topicNotification, author.getId(), event);
+
+        PostResponse response = postMapper.toResponse(post);
+        response.setImageLink(imageLink);
+        return response;
     }
 
-    // Свежая presigned-ссылка для одного поста: имя объекта в RustFS —
+    // Ответ по посту со свежей presigned-ссылкой: имя объекта в RustFS —
     // единственный источник правды, ссылка протухает и не хранится в БД.
-    private void refreshImageLink(PostDto postDto) {
-        if (postDto.getImageName() != null) {
-            postDto.setImageLink(imageStorageService.getPresignedUrl(postDto.getImageName()));
-        }
+    private PostResponse toResponseWithFreshLink(Post post) {
+        PostResponse response = postMapper.toResponse(post);
+        response.setImageLink(presignedUrlOrNull(post.getImageName()));
+        return response;
     }
 
-    // То же для списка постов (лента, все посты).
-    private void refreshImageLinks(List<PostDto> posts) {
-        posts.forEach(this::refreshImageLink);
+    // Пост без картинки (imageName == null) не ходит в хранилище за ссылкой.
+    private String presignedUrlOrNull(String imageName) {
+        return imageName != null ? imageStorageService.getPresignedUrl(imageName) : null;
     }
 
     // Компенсация «сироты» в хранилище: картинка загружается ДО коммита
     // транзакции, и откат оставил бы её в RustFS навсегда. afterCompletion
     // вызывается в любом финале транзакции — удаляем файл только при откате.
-    // Вне транзакции (юнит-тесты) файл остаётся как при старом поведении.
+    // Spring сам ловит исключения из afterCompletion, но пишет общий безымянный
+    // лог; свой try/catch добавляет имя файла и бизнес-контекст. Вне
+    // транзакции (юнит-тесты) файла ещё нет — чистить нечего.
     private void registerImageCleanupOnRollback(String fileName) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             return;
@@ -203,7 +221,36 @@ public class PostServiceImpl implements PostService {
             @Override
             public void afterCompletion(int status) {
                 if (status != TransactionSynchronization.STATUS_COMMITTED) {
-                    imageStorageService.deleteImage(fileName);
+                    try {
+                        imageStorageService.deleteImage(fileName);
+                    } catch (Exception e) {
+                        log.error("Картинка {} не удалена при откате транзакции — «сирота» в хранилище", fileName, e);
+                    }
+                }
+            }
+        });
+    }
+
+    // Зеркало registerImageCleanupOnRollback: старая картинка удаляется из
+    // хранилища только ПОСЛЕ успешного коммита — откат транзакции не должен
+    // оставлять пост со ссылкой на уже удалённый файл. Spring сам глотает
+    // исключения из afterCompletion и пишет общий лог; свой try/catch
+    // добавляет имя файла и смысл — иначе «сирота» осталась бы безымянной.
+    // Вне транзакции (юнит-тесты) удаляем сразу — как при старом поведении.
+    private void deleteImageAfterCommit(String fileName) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            imageStorageService.deleteImage(fileName);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == TransactionSynchronization.STATUS_COMMITTED) {
+                    try {
+                        imageStorageService.deleteImage(fileName);
+                    } catch (Exception e) {
+                        log.error("Картинка {} не удалена после коммита — «сирота» в хранилище", fileName, e);
+                    }
                 }
             }
         });

@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.outbox;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utochkin.common.dto.PostDto;
+import com.utochkin.common.dto.PostCreatedEvent;
 import com.utochkin.kafkaproducerforsma.models.OutboxMessage;
 import com.utochkin.kafkaproducerforsma.repository.OutboxMessageRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,28 +31,28 @@ public class OutboxService {
     // MANDATORY: запись возможна ТОЛЬКО внутри бизнес-транзакции — иначе
     // потеряется весь смысл outbox (атомарность с бизнес-данными).
     @Transactional(propagation = Propagation.MANDATORY)
-    public void append(String topic, Long messageKey, PostDto postDto) {
+    public void append(String topic, Long messageKey, PostCreatedEvent event) {
         // eventId дедупит событие на стороне consumer: повторы доставки
         // (ретраи релея, ребаланс) не должны оборачиваться дублями писем.
-        postDto.setEventId(UUID.randomUUID().toString());
+        event.setEventId(UUID.randomUUID().toString());
 
         OutboxMessage message = OutboxMessage.builder()
-                .eventId(postDto.getEventId())
+                .eventId(event.getEventId())
                 .topic(topic)
                 .messageKey(messageKey)
-                .payload(serialize(postDto))
+                .payload(serialize(event))
                 .createdAt(LocalDateTime.now())
                 .build();
         outboxMessageRepository.save(message);
     }
 
-    // Сериализация PostDto в JSON для хранения в payload.
-    private String serialize(PostDto postDto) {
+    // Сериализация события в JSON для хранения в payload.
+    private String serialize(PostCreatedEvent event) {
         try {
-            return objectMapper.writeValueAsString(postDto);
+            return objectMapper.writeValueAsString(event);
         } catch (JsonProcessingException e) {
-            // Не должно происходить: PostDto — простой Jackson-DTO.
-            throw new IllegalStateException("Failed to serialize outbox payload", e);
+            // Не должно происходить: PostCreatedEvent — простой Jackson-DTO.
+            throw new IllegalStateException("Не удалось сериализовать событие о созданном/изменённом посте", e);
         }
     }
 }

@@ -1,10 +1,12 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.common.dto.PostDto;
+import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,13 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
     @Mock
     private Authentication authentication;
 
+    // SecurityContextHolder — thread-local: контекст, оставленный после
+    // теста, «протекает» в тесты, идущие позже в том же потоке. Чистим.
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     // Первое чтение кладёт пост в кэш, второе берёт из кэша (тот же объект).
     @Test
     @Sql("/create_post_for_test.sql")
@@ -57,14 +66,14 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
 
         assertNull(cache.get("postId"));
 
-        PostDto result1 = postService.getPost(1111L);
+        PostResponse result1 = postService.getPost(1111L);
 
         Cache.ValueWrapper valueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
-        PostDto resultFromCache = (PostDto) valueWrapper.get();
+        PostResponse resultFromCache = (PostResponse) valueWrapper.get();
 
         assertEquals(resultFromCache, result1);
 
-        PostDto result2 = postService.getPost(1111L);
+        PostResponse result2 = postService.getPost(1111L);
 
         assertEquals(resultFromCache, result2);
 
@@ -88,20 +97,22 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
 
         assertNull(cache.get("postId"));
 
-        PostDto result1 = postService.getPost(1111L);
+        PostResponse result1 = postService.getPost(1111L);
 
         Cache.ValueWrapper valueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
-        PostDto resultFromCache = (PostDto) valueWrapper.get();
+        PostResponse resultFromCache = (PostResponse) valueWrapper.get();
 
         assertEquals(resultFromCache, result1);
 
-        PostDto updatePostDto = PostDto.builder()
+        PostRequest updatePostResponse = PostRequest.builder()
                 .description("Update description")
                 .message("Update message")
                 .build();
 
         Path path = Paths.get("src/test/resources/picture_for_test.jpg");
-        String name = "picture_for_test.jpg";
+        // Имя части — "file" (как в multipart-запросе контроллера),
+        // исходное имя файла — picture_for_test.jpg.
+        String name = "file";
         String originalFileName = "picture_for_test.jpg";
         String contentType = "image/jpg";
         byte[] content = Files.readAllBytes(path);
@@ -113,10 +124,10 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
         when(imageStorageService.getPresignedUrl(anyString()))
                 .thenReturn("http://localhost:9000/images/cache-test-image");
 
-        PostDto postDto = postService.updatePost(1111L, updatePostDto, multipartFile);
+        PostResponse postDto = postService.updatePost(1111L, updatePostResponse, multipartFile);
 
         Cache.ValueWrapper updateValueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
-        PostDto updateResultFromCache = (PostDto) updateValueWrapper.get();
+        PostResponse updateResultFromCache = (PostResponse) updateValueWrapper.get();
 
         assertEquals(updateResultFromCache, postDto);
         assertNotEquals(resultFromCache, updateResultFromCache);
@@ -139,10 +150,10 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
 
         assertNull(cache.get("postId"));
 
-        PostDto result1 = postService.getPost(1111L);
+        PostResponse result1 = postService.getPost(1111L);
 
         Cache.ValueWrapper valueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
-        PostDto resultFromCache = (PostDto) valueWrapper.get();
+        PostResponse resultFromCache = (PostResponse) valueWrapper.get();
 
         assertEquals(resultFromCache, result1);
 

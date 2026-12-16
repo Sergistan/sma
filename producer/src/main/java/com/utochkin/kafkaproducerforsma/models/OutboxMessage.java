@@ -47,8 +47,9 @@ public class OutboxMessage {
     @Column(name = "message_key", nullable = false)
     private Long messageKey;
 
-    // Сериализованный в JSON PostDto: между записью и отправкой хранится
-    // как строка, чтобы событие не зависело от живых сущностей.
+    // Сериализованное в JSON событие PostCreatedEvent: между записью и
+    // отправкой хранится как строка, чтобы событие не зависело от живых
+    // сущностей.
     @Column(name = "payload", nullable = false, columnDefinition = "text")
     private String payload;
 

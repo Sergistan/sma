@@ -1,11 +1,12 @@
 package com.utochkin.kafkaproducerforsma.outbox;
 
-import com.utochkin.common.dto.PostDto;
+import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.models.OutboxMessage;
 import com.utochkin.kafkaproducerforsma.repository.OutboxMessageRepository;
+import com.utochkin.kafkaproducerforsma.services.interfaces.AuthService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.PostService;
-import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
-import com.utochkin.kafkaproducerforsma.dto.UserDto;
+import com.utochkin.kafkaproducerforsma.dto.request.RegisterRequest;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;import org.junit.jupiter.api.Assertions;
@@ -34,7 +35,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     private static final String TOPIC = "topic-notification-user";
 
     @Autowired
-    private UserService userService;
+    private AuthService authService;
     @Autowired
     private PostService postService;
     @Autowired
@@ -49,18 +50,18 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     @Test
     void createPostThenRelayDeliversEventToKafka() {
         authenticateAs(NAME);
-        UserDto userDto = UserDto.builder()
+        RegisterRequest userDto = RegisterRequest.builder()
                 .name(NAME)
                 .password("111")
                 .email("outbox.sergey@example.com")
                 .build();
-        Long userId = userService.createUser(userDto).getId();
+        Long userId = authService.register(userDto).getId();
 
-        PostDto postDto = PostDto.builder()
+        PostRequest postDto = PostRequest.builder()
                 .description("outbox description")
                 .message("outbox message")
                 .build();
-        PostDto saved = postService.createPost(postDto, null);
+        PostResponse saved = postService.createPost(postDto, null);
 
         // Событие ждёт отправки: unsent, с eventId и payload.
         Optional<OutboxMessage> pending = outboxMessageRepository.findAll().stream()
@@ -72,7 +73,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
         Assertions.assertEquals(TOPIC, message.getTopic());
         Assertions.assertEquals(userId, message.getMessageKey());
         Assertions.assertTrue(message.getPayload().contains("outbox description"));
-        Assertions.assertEquals(message.getEventId(), saved.getEventId());
+        Assertions.assertTrue(message.getPayload().contains(message.getEventId()));
 
         // Релей доставляет запись в Kafka и помечает её отправленной.
         relay.dispatchPending();
@@ -102,7 +103,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
                 }
             }
         }
-        throw new AssertionError("record with eventId " + eventId + " not found in topic " + topic);
+        throw new AssertionError("record с eventId " + eventId + " не найден в топике " + topic);
     }
 
     // Чистим за собой: пост, юзера и все outbox-записи теста.
