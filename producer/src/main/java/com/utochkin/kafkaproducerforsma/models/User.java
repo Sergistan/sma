@@ -5,14 +5,15 @@ import lombok.*;
 
 import java.io.Serializable;
 import java.util.HashSet;
-import java.util.LinkedList;
-import java.util.List;
 import java.util.Set;
 
 /**
- * Пользователь. Связи: посты (OneToMany), друзья/подписчики/заявки в друзья
- * (ManyToMany через таблицы friends/followers/friend_requests) и чаты.
- * Вспомогательные методы поддерживают обе стороны связей в согласованном виде.
+ * Пользователь. Хранит только связи, по которым ходит бизнес-логика:
+ * друзья/подписчики/заявки в друзья (ManyToMany через таблицы
+ * friends/followers/friend_requests). Обратные навигационные коллекции
+ * (posts/messages/chats) не заведены: посты и сообщения читаются запросами
+ * репозиториев, общие чаты — через ChatRepository.findCommonChat.
+ * Вспомогательные методы поддерживают стороны связей в согласованном виде.
  */
 @NoArgsConstructor
 @AllArgsConstructor
@@ -23,26 +24,29 @@ import java.util.Set;
 @Table(name = "users")
 public class User implements Serializable {
 
+    // Технический первичный ключ (identity).
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "name")
+    // Уникальное имя для логина.
+    @Column(name = "name", nullable = false, unique = true)
     private String name;
 
-    @Column(name = "password")
+    // BCrypt-хеш пароля: открытый пароль в БД не хранится.
+    @Column(name = "password", nullable = false)
     private String password;
 
-    @Column(name = "email")
+    // Электронная почта пользователя.
+    @Column(name = "email", nullable = false, unique = true)
     private String email;
 
+    // Роль для авторизации; хранится строкой, чтобы enum можно было переименовать.
     @Enumerated(value = EnumType.STRING)
+    @Column(name = "role", nullable = false)
     private Role role;
 
-    @Builder.Default
-    @OneToMany(mappedBy = "user")
-    private List<Post> posts = new LinkedList<>();
-
+    // Друзья — симметричная связь ManyToMany через таблицу friends.
     @Builder.Default
     @ManyToMany
     @JoinTable(name = "friends",
@@ -52,6 +56,8 @@ public class User implements Serializable {
     @EqualsAndHashCode.Exclude
     private Set<User> friends = new HashSet<>();
 
+    // Подписчики (отправители принятых/отклонённых заявок): односторонняя
+    // связь через followers.
     @Builder.Default
     @ManyToMany
     @JoinTable(name = "followers",
@@ -61,6 +67,7 @@ public class User implements Serializable {
     @EqualsAndHashCode.Exclude
     private Set<User> followers = new HashSet<>();
 
+    // Входящие заявки в друзья, ждущие решения.
     @Builder.Default
     @ManyToMany
     @JoinTable(name = "friend_requests",
@@ -70,36 +77,34 @@ public class User implements Serializable {
     @EqualsAndHashCode.Exclude
     private Set<User> friendRequests = new HashSet<>();
 
-    @ManyToMany
-    @ToString.Exclude
-    @EqualsAndHashCode.Exclude
-    private Set<Chat> chats;
-
-    @OneToMany(mappedBy = "sender", cascade = CascadeType.ALL)
-    private List<Message> messages;
-
+    // Дружба симметрична: связь добавляется у обеих сторон.
     public void addFriend(User user) {
         this.friends.add(user);
         user.getFriends().add(this);
     }
 
+    // Разрыв дружбы — удаляем связь у обеих сторон.
     public void deleteFriend(User user) {
         this.friends.remove(user);
         user.getFriends().remove(this);
     }
 
+    // Подписка односторонняя: user становится подписчиком this.
     public void addFollower(User user) {
         this.followers.add(user);
     }
 
+    // user перестаёт быть подписчиком this.
     public void deleteFollower(User user) {
         this.followers.remove(user);
     }
 
+    // Входящая заявка в друзья от user — ждёт решения this.
     public void addFriendRequest(User user) {
         this.friendRequests.add(user);
     }
 
+    // Заявка от user снята (принята или отклонена).
     public void deleteFriendRequest(User user) {
         this.friendRequests.remove(user);
     }

@@ -22,25 +22,30 @@ import java.time.LocalDateTime;
 @Table(name = "messages")
 public class Message implements Serializable {
 
+    // Технический первичный ключ (identity).
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(nullable = false , updatable = false)
     private Long id;
 
-    @Column(name = "text")
+    // Текст сообщения.
+    @Column(name = "text", nullable = false)
     private String text;
 
+    // Время отправки (не меняется после создания).
     @Column(name = "sent_at")
     @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm")
     private LocalDateTime sentAt;
 
+    // Кто отправил сообщение (обратной коллекции в User нет: сообщения
+    // читаются запросами репозиториев).
     @ManyToOne
     @JoinColumn (name = "sender_id")
-    @JsonIgnore
     private User sender;
 
+    // Чат, в котором отправлено сообщение (обратной коллекции в Chat нет:
+    // сообщения читаются запросами репозиториев).
     @ManyToOne
     @JoinColumn (name = "chat_id")
-    @JsonIgnore
     private Chat chat;
 }

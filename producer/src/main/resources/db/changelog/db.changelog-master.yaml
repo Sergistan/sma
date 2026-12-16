@@ -41,3 +41,9 @@ databaseChangeLog:
   - include:
       file: /tables/drop_image_link.sql
       relativeToChangeLogFile: true
+  - include:
+      file: /tables/alter_join_tables.sql
+      relativeToChangeLogFile: true
+  - include:
+      file: /tables/alter_messages_fk.sql
+      relativeToChangeLogFile: true

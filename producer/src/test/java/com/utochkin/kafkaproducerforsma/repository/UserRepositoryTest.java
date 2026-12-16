@@ -7,11 +7,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -50,9 +51,9 @@ class UserRepositoryTest {
 
 
     @Test
-    // Имена всех администраторов.
-    void getAllNameAdmins() {
-        User userAdmin1 = User.builder()
+    // Существует ли пользователь с именем и ролью: один запрос exists.
+    void existsByNameAndRole() {
+        User userAdmin = User.builder()
                 .id(4L)
                 .name("Tom")
                 .password(passwordEncoder.encode("444"))
@@ -60,33 +61,93 @@ class UserRepositoryTest {
                 .role(Role.ROLE_ADMIN)
                 .build();
 
-        userRepository.save(userAdmin1);
+        userRepository.save(userAdmin);
 
-        User userAdmin2 = User.builder()
-                .id(5L)
-                .name("Kate")
-                .password(passwordEncoder.encode("555"))
-                .email("kate@ya.com")
-                .role(Role.ROLE_ADMIN)
-                .build();
-
-        userRepository.save(userAdmin2);
-
-        List<String> allNameAdmins = userRepository.getAllNameAdmins();
-
-        Assertions.assertTrue(allNameAdmins.containsAll(List.of(userAdmin1.getName(),userAdmin2.getName())));
+        Assertions.assertTrue(userRepository.existsByNameAndRole("Tom", Role.ROLE_ADMIN));
+        // Тот же пользователь, но другая роль.
+        Assertions.assertFalse(userRepository.existsByNameAndRole("Tom", Role.ROLE_USER));
+        // Роль совпадает, но имя нет.
+        Assertions.assertFalse(userRepository.existsByNameAndRole("Kate", Role.ROLE_ADMIN));
     }
 
     @Test
-    // Админов нет -> пустой список.
-    void getAllNameAdminsNotExistAdmins() {
+    // Администраторов нет -> false.
+    void existsByNameAndRoleWhenNoAdmins() {
         Optional<User> user = userRepository.findByName("Tom");
-        if(user.isPresent()){
+        if (user.isPresent()) {
             userRepository.delete(user.get());
         }
 
-        List<String> allNameAdmins = userRepository.getAllNameAdmins();
+        Assertions.assertFalse(userRepository.existsByNameAndRole("Tom", Role.ROLE_ADMIN));
+    }
 
-        Assertions.assertEquals(Collections.emptyList(), allNameAdmins);
+    @Test
+    // Друзья пользователя постранично: страницы по одному, сортировка по id.
+    // id не задаём вручную: у User стратегия IDENTITY, ключ выдаёт БД.
+    void findFriendsByUserId() {
+        User user1 = userRepository.save(User.builder()
+                .name("FriendA")
+                .password(passwordEncoder.encode("111"))
+                .email("friendA@ya.com")
+                .role(Role.ROLE_USER)
+                .build());
+
+        User user2 = userRepository.save(User.builder()
+                .name("FriendB")
+                .password(passwordEncoder.encode("222"))
+                .email("friendB@ya.com")
+                .role(Role.ROLE_USER)
+                .build());
+
+        User user3 = userRepository.save(User.builder()
+                .name("FriendC")
+                .password(passwordEncoder.encode("333"))
+                .email("friendC@ya.com")
+                .role(Role.ROLE_USER)
+                .build());
+
+        user1.addFriend(user2);
+        user1.addFriend(user3);
+        userRepository.saveAndFlush(user1);
+
+        Page<User> firstPage = userRepository.findFriendsByUserId(user1.getId(), PageRequest.of(0, 1));
+        Assertions.assertEquals(List.of(user2), firstPage.getContent());
+        Assertions.assertEquals(2, firstPage.getTotalElements());
+
+        Page<User> secondPage = userRepository.findFriendsByUserId(user1.getId(), PageRequest.of(1, 1));
+        Assertions.assertEquals(List.of(user3), secondPage.getContent());
+    }
+
+    @Test
+    // Подписчики пользователя постранично с общим количеством.
+    void findFollowersByUserId() {
+        User user1 = userRepository.save(User.builder()
+                .name("FollowerA")
+                .password(passwordEncoder.encode("111"))
+                .email("followerA@ya.com")
+                .role(Role.ROLE_USER)
+                .build());
+
+        User user2 = userRepository.save(User.builder()
+                .name("FollowerB")
+                .password(passwordEncoder.encode("222"))
+                .email("followerB@ya.com")
+                .role(Role.ROLE_USER)
+                .build());
+
+        User user3 = userRepository.save(User.builder()
+                .name("FollowerC")
+                .password(passwordEncoder.encode("333"))
+                .email("followerC@ya.com")
+                .role(Role.ROLE_USER)
+                .build());
+
+        user1.addFollower(user2);
+        user1.addFollower(user3);
+        userRepository.saveAndFlush(user1);
+
+        Page<User> page = userRepository.findFollowersByUserId(user1.getId(), PageRequest.of(0, 5));
+        Assertions.assertEquals(List.of(user2, user3), page.getContent());
+        Assertions.assertEquals(2, page.getTotalElements());
     }
 }

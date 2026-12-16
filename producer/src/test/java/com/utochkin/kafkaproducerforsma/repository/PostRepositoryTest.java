@@ -54,7 +54,6 @@ class PostRepositoryTest {
                 .email("sergey.repo@test.local")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         user2 = User.builder()
@@ -63,7 +62,6 @@ class PostRepositoryTest {
                 .email("ilya.repo@test.local")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         user3 = User.builder()
@@ -72,7 +70,6 @@ class PostRepositoryTest {
                 .email("alina.repo@test.local")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         // Собственный пост user1: лента включает посты самого пользователя
@@ -101,9 +98,6 @@ class PostRepositoryTest {
                 .user(user3)
                 .build();
 
-        user1.setPosts(List.of(post0));
-        user2.setPosts(List.of(post1));
-        user3.setPosts(List.of(post2));
         user2.addFollower(user1);
         user3.addFollower(user1);
 
@@ -180,7 +174,6 @@ class PostRepositoryTest {
                 .email("marina.repo@test.local")
                 .role(Role.ROLE_USER)
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         Post post3 = Post.builder()
@@ -191,7 +184,6 @@ class PostRepositoryTest {
                 .user(user4)
                 .build();
 
-        user4.setPosts(List.of(post3));
         userRepository.save(user4);
         Post savePost3 = postRepository.save(post3);
 

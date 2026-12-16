@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -46,8 +48,6 @@ class MessageRepositoryTest {
                 .email("sergey.repo@test.local")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .build();
 
         user2 = User.builder()
@@ -56,8 +56,6 @@ class MessageRepositoryTest {
                 .email("ilya.repo@test.local")
                 .role(Role.ROLE_USER)
                 .friends(new HashSet<>())
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .build();
 
         user1.addFriend(user2);
@@ -66,22 +64,21 @@ class MessageRepositoryTest {
         chatWithLastMessage = Chat.builder()
                 .createdAt(LocalDateTime.parse("2024-03-20T16:58:22.014357700"))
                 .lastMessage("Text 2")
-                .users(new HashSet<>())
-                .messages(new ArrayList<>())
+                .participants(new HashSet<>())
                 .build();
 
         chatWithoutLastMessage = Chat.builder()
                 .createdAt(LocalDateTime.parse("2024-03-20T16:58:22.014357700"))
                 .lastMessage("")
-                .users(new HashSet<>())
-                .messages(null)
+                .participants(new HashSet<>())
                 .build();
     }
 
     // Последнее сообщение чата — самое свежее по id.
     @Test
     void getLastMessageFromChat() {
-        chatWithLastMessage.setUsers(Set.of(user1, user2));
+        chatWithLastMessage.addParticipant(user1);
+        chatWithLastMessage.addParticipant(user2);
 
         Message message1 = Message.builder()
                 .text("Text 1")
@@ -97,7 +94,6 @@ class MessageRepositoryTest {
                 .chat(chatWithLastMessage)
                 .build();
 
-        chatWithLastMessage.setMessages(List.of(message1, message2));
 
         userRepository.save(user1);
         userRepository.save(user2);
@@ -111,7 +107,8 @@ class MessageRepositoryTest {
     // Чат без сообщений — метод возвращает null.
     @Test
     void getLastMessageFromChatWhenNotLastMessage() {
-        chatWithoutLastMessage.setUsers(Set.of(user1, user2));
+        chatWithoutLastMessage.addParticipant(user1);
+        chatWithoutLastMessage.addParticipant(user2);
 
         userRepository.save(user1);
         userRepository.save(user2);
@@ -120,10 +117,11 @@ class MessageRepositoryTest {
         Assertions.assertNull(messageRepository.getLastMessageFromChat(chatWithoutLastMessage.getId()));
     }
 
-    // История сообщений возвращается в порядке отправки.
+    // История сообщений постранично, в порядке отправки (по id).
     @Test
-    void getAllMessagesInChat() {
-        chatWithLastMessage.setUsers(Set.of(user1, user2));
+    void getMessagesInChat() {
+        chatWithLastMessage.addParticipant(user1);
+        chatWithLastMessage.addParticipant(user2);
 
         Message message1 = Message.builder()
                 .text("Text 1")
@@ -139,7 +137,6 @@ class MessageRepositoryTest {
                 .chat(chatWithLastMessage)
                 .build();
 
-        chatWithLastMessage.setMessages(List.of(message1, message2));
 
         userRepository.save(user1);
         userRepository.save(user2);
@@ -147,21 +144,66 @@ class MessageRepositoryTest {
         Message messageSave1 = messageRepository.save(message1);
         Message messageSave2 = messageRepository.save(message2);
 
-        List<Message> allMessagesInChat = messageRepository.getAllMessagesInChat(chatWithLastMessage.getId());
+        Page<Message> firstPage = messageRepository.getMessagesInChat(chatWithLastMessage.getId(), PageRequest.of(0, 1));
+        Assertions.assertEquals(List.of(messageSave1), firstPage.getContent());
+        Assertions.assertEquals(2, firstPage.getTotalElements());
 
-        Assertions.assertEquals(allMessagesInChat.get(0), messageSave1);
-        Assertions.assertEquals(allMessagesInChat.get(1), messageSave2);
+        Page<Message> secondPage = messageRepository.getMessagesInChat(chatWithLastMessage.getId(), PageRequest.of(1, 1));
+        Assertions.assertEquals(List.of(messageSave2), secondPage.getContent());
     }
 
-    // Пустой чат — пустая история.
+    // Пустой чат — пустая страница истории.
     @Test
-    void getAllMessagesInChatWhenNotExistMessages() {
-        chatWithoutLastMessage.setUsers(Set.of(user1, user2));
+    void getMessagesInChatWhenNotExistMessages() {
+        chatWithoutLastMessage.addParticipant(user1);
+        chatWithoutLastMessage.addParticipant(user2);
 
         userRepository.save(user1);
         userRepository.save(user2);
         chatRepository.save(chatWithoutLastMessage);
 
-        Assertions.assertEquals(Collections.emptyList(), messageRepository.getAllMessagesInChat(chatWithoutLastMessage.getId()));
+        Page<Message> page = messageRepository.getMessagesInChat(chatWithoutLastMessage.getId(), PageRequest.of(0, 10));
+        Assertions.assertEquals(Collections.emptyList(), page.getContent());
+        Assertions.assertEquals(0, page.getTotalElements());
+    }
+
+    // Регрессионная проверка авто-флаша: MessageServiceImpl.refreshLastMessageAtChat
+    // читает последнее сообщение native-запросом сразу после pending UPDATE/DELETE
+    // (до коммита). Если Hibernate перестанет авто-флашиться перед native-запросами,
+    // кэш chats.last_message начнёт протухать — тест упадёт и укажет причину.
+    @Test
+    void nativeLastMessageSeesPendingChanges() {
+        chatWithLastMessage.addParticipant(user1);
+        chatWithLastMessage.addParticipant(user2);
+
+        Message message1 = Message.builder()
+                .text("Text 1")
+                .sentAt(LocalDateTime.parse("2024-03-20T16:59:22.014357700"))
+                .sender(user1)
+                .chat(chatWithLastMessage)
+                .build();
+
+        Message message2 = Message.builder()
+                .text("Text 2")
+                .sentAt(LocalDateTime.parse("2024-03-20T17:00:22.014357700"))
+                .sender(user2)
+                .chat(chatWithLastMessage)
+                .build();
+
+        userRepository.save(user1);
+        userRepository.save(user2);
+        chatRepository.save(chatWithLastMessage);
+        messageRepository.save(message1);
+        messageRepository.save(message2);
+
+        // Pending UPDATE: managed-сущность изменена, UPDATE уйдёт в БД только при flush.
+        message2.setText("Text 2 EDITED");
+        Assertions.assertEquals("Text 2 EDITED", messageRepository.getLastMessageFromChat(chatWithLastMessage.getId()),
+                "native-запрос не видит pending UPDATE — авто-флаша нет");
+
+        // Pending DELETE: em.remove выполнится в БД только при flush.
+        messageRepository.delete(message2);
+        Assertions.assertEquals("Text 1", messageRepository.getLastMessageFromChat(chatWithLastMessage.getId()),
+                "native-запрос не видит pending DELETE — авто-флаша нет");
     }
 }
