@@ -1,13 +1,13 @@
-package com.utochlin.kafkaconsumerforsma.services.impl;
+package com.utochkin.kafkaconsumerforsma.services.impl;
 
 
 import com.utochkin.common.dto.PostDto;
-import com.utochlin.kafkaconsumerforsma.exceptions.UserNotFoundException;
-import com.utochlin.kafkaconsumerforsma.models.ProcessedMessage;
-import com.utochlin.kafkaconsumerforsma.models.User;
-import com.utochlin.kafkaconsumerforsma.repositories.ProcessedMessageRepository;
-import com.utochlin.kafkaconsumerforsma.repositories.UserRepository;
-import com.utochlin.kafkaconsumerforsma.services.interfaces.PostService;
+import com.utochkin.kafkaconsumerforsma.exceptions.UserNotFoundException;
+import com.utochkin.kafkaconsumerforsma.models.ProcessedMessage;
+import com.utochkin.kafkaconsumerforsma.models.User;
+import com.utochkin.kafkaconsumerforsma.repositories.ProcessedMessageRepository;
+import com.utochkin.kafkaconsumerforsma.repositories.UserRepository;
+import com.utochkin.kafkaconsumerforsma.services.interfaces.PostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;

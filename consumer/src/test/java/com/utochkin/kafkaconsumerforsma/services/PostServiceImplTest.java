@@ -1,12 +1,12 @@
-package com.utochlin.kafkaconsumerforsma.services;
+package com.utochkin.kafkaconsumerforsma.services;
 
 import com.utochkin.common.dto.PostDto;
-import com.utochlin.kafkaconsumerforsma.models.ProcessedMessage;
-import com.utochlin.kafkaconsumerforsma.models.Role;
-import com.utochlin.kafkaconsumerforsma.models.User;
-import com.utochlin.kafkaconsumerforsma.repositories.ProcessedMessageRepository;
-import com.utochlin.kafkaconsumerforsma.repositories.UserRepository;
-import com.utochlin.kafkaconsumerforsma.services.impl.PostServiceImpl;
+import com.utochkin.kafkaconsumerforsma.models.ProcessedMessage;
+import com.utochkin.kafkaconsumerforsma.models.Role;
+import com.utochkin.kafkaconsumerforsma.models.User;
+import com.utochkin.kafkaconsumerforsma.repositories.ProcessedMessageRepository;
+import com.utochkin.kafkaconsumerforsma.repositories.UserRepository;
+import com.utochkin.kafkaconsumerforsma.services.impl.PostServiceImpl;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -1,7 +1,7 @@
-package com.utochlin.kafkaconsumerforsma.listener;
+package com.utochkin.kafkaconsumerforsma.listener;
 
 import com.utochkin.common.dto.PostDto;
-import com.utochlin.kafkaconsumerforsma.services.interfaces.PostService;
+import com.utochkin.kafkaconsumerforsma.services.interfaces.PostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;

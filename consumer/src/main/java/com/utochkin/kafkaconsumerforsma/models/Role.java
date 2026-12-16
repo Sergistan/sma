@@ -1,4 +1,4 @@
-package com.utochlin.kafkaconsumerforsma.models;
+package com.utochkin.kafkaconsumerforsma.models;
 
 /**
  * Роль пользователя: обычный пользователь или администратор.

@@ -1,6 +1,6 @@
-package com.utochlin.kafkaconsumerforsma.repositories;
+package com.utochkin.kafkaconsumerforsma.repositories;
 
-import com.utochlin.kafkaconsumerforsma.models.ProcessedMessage;
+import com.utochkin.kafkaconsumerforsma.models.ProcessedMessage;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

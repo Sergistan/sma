@@ -1,8 +1,8 @@
-package com.utochlin.kafkaconsumerforsma.listener;
+package com.utochkin.kafkaconsumerforsma.listener;
 
 import com.utochkin.common.dto.PostDto;
-import com.utochlin.kafkaconsumerforsma.models.User;
-import com.utochlin.kafkaconsumerforsma.utils.BaseSpringTestFull;
+import com.utochkin.kafkaconsumerforsma.models.User;
+import com.utochkin.kafkaconsumerforsma.utils.BaseSpringTestFull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;

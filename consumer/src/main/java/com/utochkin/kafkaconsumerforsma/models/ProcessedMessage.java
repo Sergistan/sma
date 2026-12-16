@@ -1,4 +1,4 @@
-package com.utochlin.kafkaconsumerforsma.models;
+package com.utochkin.kafkaconsumerforsma.models;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

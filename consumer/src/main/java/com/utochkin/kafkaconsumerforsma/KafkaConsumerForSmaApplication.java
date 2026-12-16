@@ -1,4 +1,4 @@
-package com.utochlin.kafkaconsumerforsma;
+package com.utochkin.kafkaconsumerforsma;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
