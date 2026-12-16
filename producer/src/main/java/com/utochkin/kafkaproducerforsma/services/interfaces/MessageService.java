@@ -1,9 +1,12 @@
 package com.utochkin.kafkaproducerforsma.services.interfaces;
 
 
-import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.dto.UpdateMessageDto;
-import com.utochkin.kafkaproducerforsma.dto.request.MessageDeleteIdRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.DeleteMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.SendMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.UpdateMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.DeleteMessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UpdateMessageResponse;
 
 /**
  * Контракт сервиса сообщений чата. Отправитель всегда передаётся параметром
@@ -12,13 +15,13 @@ import com.utochkin.kafkaproducerforsma.dto.request.MessageDeleteIdRequest;
 public interface MessageService {
 
     // Добавление сообщения в чат; чат и участник проверяются внутри.
-    MessageDto addMessage(Long chatId, MessageDto messageDto, String senderName);
+    MessageResponse addMessage(Long chatId, SendMessageRequest request, String senderName);
 
     // Редактирование своего сообщения (только автор и только в чате
     // сообщения: chatId берётся из пути назначения, а не из тела фрейма).
-    UpdateMessageDto updateMessage(Long chatId, UpdateMessageDto updateMessageDto, String senderName);
+    UpdateMessageResponse updateMessage(Long chatId, UpdateMessageRequest request, String senderName);
 
     // Удаление своего сообщения (только автор и только в чате сообщения:
     // chatId берётся из пути назначения, а не из тела фрейма).
-    MessageDeleteIdRequest deleteMessage(Long chatId, MessageDeleteIdRequest messageDeleteIdRequest, String senderName);
+    DeleteMessageResponse deleteMessage(Long chatId, DeleteMessageRequest request, String senderName);
 }

@@ -1,9 +1,12 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.common.dto.PostDto;
+import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
+import com.utochkin.kafkaproducerforsma.exceptions.StorageException;
 import com.utochkin.kafkaproducerforsma.mappers.PostMapper;
 import com.utochkin.kafkaproducerforsma.models.Post;
 import com.utochkin.kafkaproducerforsma.models.Role;
@@ -11,8 +14,11 @@ import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.PostRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.outbox.OutboxService;
+import com.utochkin.kafkaproducerforsma.security.AdminAccessChecker;
+import com.utochkin.kafkaproducerforsma.security.CurrentUserProvider;
 import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -30,6 +36,8 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
@@ -57,6 +65,10 @@ class PostServiceImplTest {
     @Mock
     private OutboxService outboxService;
     @Mock
+    private AdminAccessChecker adminAccessChecker;
+    @Mock
+    private CurrentUserProvider currentUserProvider;
+    @Mock
     private MultipartFile multipartFile;
     @Mock
     private SecurityContext securityContext;
@@ -69,10 +81,17 @@ class PostServiceImplTest {
     private static final String IMAGE_NAME = "UUID + Date + picture_for_test.jpg";
     private static final String IMAGE_URL = "http://localhost:9000/images/UUID_Date_picture_for_test.jpg";
 
+    // SecurityContextHolder — thread-local: контекст, оставленный после
+    // теста, «протекает» в тесты, идущие позже в том же потоке. Чистим.
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     // Создание поста с картинкой: хранилище возвращает имя и presigned-ссылку.
     @Test
     void createPostWithMultipartFile() {
-        PostDto postDto = PostDto.builder()
+        PostRequest request = PostRequest.builder()
                 .description("New description")
                 .message("New message")
                 .build();
@@ -94,13 +113,9 @@ class PostServiceImplTest {
                 .followers(Collections.emptySet())
                 .build();
 
-        when(postMapper.toEntity(postDto)).thenReturn(post);
+        when(postMapper.toEntity(request)).thenReturn(post);
 
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
         // Хранилище возвращает уникальное имя и presigned-ссылку.
         when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
@@ -109,26 +124,35 @@ class PostServiceImplTest {
         post.setImageName(IMAGE_NAME);
         post.setUser(user);
 
-        PostDto postDtoWithPicture = PostDto.builder()
+        PostCreatedEvent event = PostCreatedEvent.builder()
                 .id(1L)
-                .createdAt(LocalDateTime.now())
+                .createdAt(post.getCreatedAt())
                 .description("New description")
                 .message("New message")
                 .imageName(IMAGE_NAME)
                 .imageLink(IMAGE_URL)
                 .build();
 
-        when(postMapper.toDto(post)).thenReturn(postDtoWithPicture);
+        PostResponse response = PostResponse.builder()
+                .id(1L)
+                .createdAt(post.getCreatedAt())
+                .description("New description")
+                .message("New message")
+                .imageLink(IMAGE_URL)
+                .build();
 
-        Assertions.assertEquals(postDtoWithPicture, postService.createPost(postDto, multipartFile));
+        when(postMapper.toEvent(post)).thenReturn(event);
+        when(postMapper.toResponse(post)).thenReturn(response);
+
+        Assertions.assertEquals(response, postService.createPost(request, multipartFile));
         verify(postRepository, times(1)).save(post);
-        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(postDtoWithPicture));
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
     }
 
     // Создание поста без картинки: хранилище не вызывается вовсе.
     @Test
     void createPostWithOutMultipartFile() {
-        PostDto postDto = PostDto.builder()
+        PostRequest request = PostRequest.builder()
                 .description("New description")
                 .message("New message")
                 .build();
@@ -150,31 +174,36 @@ class PostServiceImplTest {
                 .followers(Collections.emptySet())
                 .build();
 
-        when(postMapper.toEntity(postDto)).thenReturn(post);
+        when(postMapper.toEntity(request)).thenReturn(post);
 
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
         post.setImageName(null);
         post.setUser(user);
 
-        PostDto postDtoWithPicture = PostDto.builder()
+        PostCreatedEvent event = PostCreatedEvent.builder()
                 .id(1L)
-                .createdAt(LocalDateTime.now())
+                .createdAt(post.getCreatedAt())
                 .description("New description")
                 .message("New message")
                 .imageName(null)
                 .imageLink(null)
                 .build();
 
-        when(postMapper.toDto(post)).thenReturn(postDtoWithPicture);
+        PostResponse response = PostResponse.builder()
+                .id(1L)
+                .createdAt(post.getCreatedAt())
+                .description("New description")
+                .message("New message")
+                .imageLink(null)
+                .build();
 
-        Assertions.assertEquals(postDtoWithPicture, postService.createPost(postDto, null));
+        when(postMapper.toEvent(post)).thenReturn(event);
+        when(postMapper.toResponse(post)).thenReturn(response);
+
+        Assertions.assertEquals(response, postService.createPost(request, null));
         verify(postRepository, times(1)).save(post);
-        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(postDtoWithPicture));
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
         // Без файла хранилище не должно вызываться вовсе.
         verify(imageStorageService, never()).uploadImage(any());
     }
@@ -182,7 +211,7 @@ class PostServiceImplTest {
     // Сбой загрузки картинки: пост не сохраняется и в Kafka ничего не уходит.
     @Test
     void createPostWhenImageUploadFails() {
-        PostDto postDto = PostDto.builder()
+        PostRequest request = PostRequest.builder()
                 .description("New description")
                 .message("New message")
                 .build();
@@ -204,21 +233,120 @@ class PostServiceImplTest {
                 .followers(Collections.emptySet())
                 .build();
 
-        when(postMapper.toEntity(postDto)).thenReturn(post);
+        when(postMapper.toEntity(request)).thenReturn(post);
 
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user.getName())).thenReturn(Optional.of(user));
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
         when(imageStorageService.uploadImage(multipartFile))
                 .thenThrow(new BadInputDataException("Image upload failed"));
 
         // Сбой загрузки картинки: пост не сохраняется и в Kafka ничего не уходит.
-        Assertions.assertThrows(BadInputDataException.class, () -> postService.createPost(postDto, multipartFile));
+        Assertions.assertThrows(BadInputDataException.class, () -> postService.createPost(request, multipartFile));
         verify(postRepository, never()).save(any());
         verify(outboxService, never()).append(any(), anyLong(), any());
+    }
+
+    // Откат транзакции после загрузки картинки: компенсация удаляет файл
+    // из хранилища в afterCompletion(ROLLED_BACK); при коммите файл живёт.
+    // Синхронизацию регистрируем вручную (initSynchronization) — юнит-тест
+    // без транзакции, afterCompletion вызываем сам, как это сделал бы Spring.
+    @Test
+    void createPostRollbackCleansUpUploadedImage() {
+        PostRequest request = PostRequest.builder()
+                .description("New description")
+                .message("New message")
+                .build();
+
+        Post post = Post.builder()
+                .id(1L)
+                .description("New description")
+                .message("New message")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(Collections.emptySet())
+                .followers(Collections.emptySet())
+                .build();
+
+        when(postMapper.toEntity(request)).thenReturn(post);
+        when(currentUserProvider.currentUser()).thenReturn(user);
+        when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
+        when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
+        when(postMapper.toEvent(any(Post.class))).thenReturn(PostCreatedEvent.builder().build());
+        when(postMapper.toResponse(any(Post.class))).thenReturn(PostResponse.builder().build());
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            postService.createPost(request, multipartFile);
+            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+            Assertions.assertEquals(1, synchronizations.size());
+
+            // Коммит: загруженная картинка остаётся в хранилище.
+            synchronizations.get(0).afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            verify(imageStorageService, never()).deleteImage(any());
+
+            // Откат: «сирота» удаляется компенсацией.
+            synchronizations.get(0).afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            verify(imageStorageService, times(1)).deleteImage(IMAGE_NAME);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    // Сбой компенсации при откате не вылетает из afterCompletion наружу:
+    // Spring такие исключения глотает, наш try/catch логирует с именем файла.
+    @Test
+    void createPostRollbackCleanupFailureIsSwallowedAndLogged() {
+        PostRequest request = PostRequest.builder()
+                .description("New description")
+                .message("New message")
+                .build();
+
+        Post post = Post.builder()
+                .id(1L)
+                .description("New description")
+                .message("New message")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(Collections.emptySet())
+                .followers(Collections.emptySet())
+                .build();
+
+        when(postMapper.toEntity(request)).thenReturn(post);
+        when(currentUserProvider.currentUser()).thenReturn(user);
+        when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
+        when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
+        when(postMapper.toEvent(any(Post.class))).thenReturn(PostCreatedEvent.builder().build());
+        when(postMapper.toResponse(any(Post.class))).thenReturn(PostResponse.builder().build());
+        doThrow(new StorageException("Не удалось удалить картинку из хранилища", new java.io.IOException("connection reset")))
+                .when(imageStorageService).deleteImage(IMAGE_NAME);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            postService.createPost(request, multipartFile);
+            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+
+            // Без try/catch в компенсации StorageException вылетел бы отсюда
+            // наружу и упал бы тест.
+            Assertions.assertDoesNotThrow(() ->
+                    synchronizations.get(0).afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+            verify(imageStorageService, times(1)).deleteImage(IMAGE_NAME);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     // Чтение поста по id.
@@ -232,7 +360,6 @@ class PostServiceImplTest {
                 .role(Role.ROLE_USER)
                 .friends(Collections.emptySet())
                 .followers(Collections.emptySet())
-                .posts(new ArrayList<>())
                 .build();
 
         Post post = Post.builder()
@@ -244,14 +371,12 @@ class PostServiceImplTest {
                 .user(user)
                 .build();
 
-        user.setPosts(List.of(post));
 
-        PostDto postDto = PostDto.builder()
+        PostResponse response = PostResponse.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
                 .description(post.getDescription())
                 .message(post.getMessage())
-                .imageName(post.getImageName())
                 .imageLink(IMAGE_URL)
                 .authorName(post.getUser().getName())
                 .build();
@@ -260,9 +385,9 @@ class PostServiceImplTest {
         // Ссылка протухает и в БД не хранится: getPost выдаёт свежую по imageName.
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        when(postMapper.toDto(post)).thenReturn(postDto);
+        when(postMapper.toResponse(post)).thenReturn(response);
 
-        Assertions.assertEquals(postDto, postService.getPost(post.getId()));
+        Assertions.assertEquals(response, postService.getPost(post.getId()));
     }
 
     // Чтение несуществующего поста -> 404.
@@ -273,6 +398,7 @@ class PostServiceImplTest {
     }
 
     // Автор меняет пост: новая картинка загружается, старая удаляется.
+    // created_at и id не меняются — правка не «прыгает» в начало ленты.
     @Test
     void updatePost() {
         User user = User.builder()
@@ -283,7 +409,6 @@ class PostServiceImplTest {
                 .role(Role.ROLE_USER)
                 .friends(Collections.emptySet())
                 .followers(Collections.emptySet())
-                .posts(new ArrayList<>())
                 .build();
 
         // В старом посте была картинка с другим именем.
@@ -295,54 +420,53 @@ class PostServiceImplTest {
                 .imageName("UUID + Date + picture.jpg")
                 .user(user)
                 .build();
+        LocalDateTime createdAtBefore = post.getCreatedAt();
 
-        user.setPosts(List.of(post));
-
-        PostDto updatePostDto = PostDto.builder()
+        PostRequest updateRequest = PostRequest.builder()
                 .description("Update description")
                 .message("Update message")
-                .build();
-
-        Post updatePost = Post.builder()
-                .description("Update description")
-                .message("Update message")
-                .createdAt(LocalDateTime.now())
                 .build();
 
         when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
-
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        Assertions.assertTrue(post.getUser().getName().equals(user.getName()));
-
-        when(postMapper.toEntity(updatePostDto)).thenReturn(updatePost);
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
         when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        updatePost.setImageName(IMAGE_NAME);
-
-        updatePost.setId(post.getId());
-        updatePost.setUser(post.getUser());
-
-        PostDto updatePostDtoWithPicture = PostDto.builder()
+        PostCreatedEvent event = PostCreatedEvent.builder()
                 .id(1L)
-                .createdAt(updatePost.getCreatedAt())
-                .description(updatePost.getDescription())
-                .message(updatePost.getMessage())
+                .createdAt(post.getCreatedAt())
+                .description("Update description")
+                .message("Update message")
                 .imageName(IMAGE_NAME)
                 .imageLink(IMAGE_URL)
                 .build();
 
-        when(postMapper.toDto(updatePost)).thenReturn(updatePostDtoWithPicture);
+        PostResponse response = PostResponse.builder()
+                .id(1L)
+                .createdAt(post.getCreatedAt())
+                .description("Update description")
+                .message("Update message")
+                .imageLink(IMAGE_URL)
+                .build();
 
-        Assertions.assertEquals(updatePostDtoWithPicture, postService.updatePost(post.getId(), updatePostDto, multipartFile));
-        // Старая картинка должна быть удалена из хранилища.
+        when(postMapper.toEvent(post)).thenReturn(event);
+        when(postMapper.toResponse(post)).thenReturn(response);
+
+        Assertions.assertEquals(response, postService.updatePost(post.getId(), updateRequest, multipartFile));
+
+        // Текст переносится маппером в существующую сущность, явного save нет:
+        // правку закоммитит dirty checking.
+        verify(postMapper, times(1)).update(post, updateRequest);
+        verify(postRepository, never()).save(any(Post.class));
+        // Новое имя картинки выставлено сущности, служебные поля не тронуты.
+        Assertions.assertEquals(IMAGE_NAME, post.getImageName());
+        Assertions.assertEquals(1L, post.getId());
+        Assertions.assertEquals(user, post.getUser());
+        Assertions.assertEquals(createdAtBefore, post.getCreatedAt());
+        // Старая картинка удалена из хранилища (вне транзакции — сразу).
         verify(imageStorageService, times(1)).deleteImage("UUID + Date + picture.jpg");
-        verify(postRepository, times(1)).save(updatePost);
-        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(updatePostDtoWithPicture));
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
     }
 
     // Чужой пост менять нельзя -> ForbiddenException.
@@ -358,7 +482,6 @@ class PostServiceImplTest {
                 .id(2L)
                 .name("Ilya")
                 .password(passwordEncoder.encode("222"))
-                .posts(new ArrayList<>())
                 .build();
 
         Post post = Post.builder()
@@ -370,23 +493,21 @@ class PostServiceImplTest {
                 .user(user2)
                 .build();
 
-        user2.setPosts(List.of(post));
 
-        PostDto updatePostDto = PostDto.builder()
+        PostRequest updateRequest = PostRequest.builder()
                 .description("Update description")
                 .message("Update message")
                 .build();
 
         when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        Assertions.assertFalse(user.getName().equals(post.getUser().getName()));
+        Assertions.assertNotEquals(user.getId(), post.getUser().getId());
 
         // Чужой пост менять нельзя.
-        Assertions.assertThrows(ForbiddenException.class, () -> postService.updatePost(post.getId(), updatePostDto, multipartFile));
+        Assertions.assertThrows(ForbiddenException.class, () -> postService.updatePost(post.getId(), updateRequest, multipartFile));
+        verify(postMapper, never()).update(any(Post.class), any(PostRequest.class));
+        verify(imageStorageService, never()).deleteImage(any());
     }
 
     // Пост изначально без картинки: при обновлении удалять из хранилища нечего.
@@ -400,7 +521,6 @@ class PostServiceImplTest {
                 .role(Role.ROLE_USER)
                 .friends(Collections.emptySet())
                 .followers(Collections.emptySet())
-                .posts(new ArrayList<>())
                 .build();
 
         Post post = Post.builder()
@@ -412,53 +532,45 @@ class PostServiceImplTest {
                 .user(user)
                 .build();
 
-        user.setPosts(List.of(post));
 
-        PostDto updatePostDto = PostDto.builder()
+        PostRequest updateRequest = PostRequest.builder()
                 .description("Update description")
                 .message("Update message")
-                .build();
-
-        Post updatePost = Post.builder()
-                .description("Update description")
-                .message("Update message")
-                .createdAt(LocalDateTime.now())
                 .build();
 
         when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
-
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        Assertions.assertTrue(post.getUser().getName().equals(user.getName()));
-
-        when(postMapper.toEntity(updatePostDto)).thenReturn(updatePost);
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
         when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        updatePost.setImageName(IMAGE_NAME);
-
-        updatePost.setId(post.getId());
-        updatePost.setUser(post.getUser());
-
-        PostDto updatePostDtoWithPicture = PostDto.builder()
+        PostCreatedEvent event = PostCreatedEvent.builder()
                 .id(1L)
-                .createdAt(updatePost.getCreatedAt())
-                .description(updatePost.getDescription())
-                .message(updatePost.getMessage())
+                .createdAt(post.getCreatedAt())
+                .description("Update description")
+                .message("Update message")
                 .imageName(IMAGE_NAME)
                 .imageLink(IMAGE_URL)
                 .build();
 
-        when(postMapper.toDto(updatePost)).thenReturn(updatePostDtoWithPicture);
+        PostResponse response = PostResponse.builder()
+                .id(1L)
+                .createdAt(post.getCreatedAt())
+                .description("Update description")
+                .message("Update message")
+                .imageLink(IMAGE_URL)
+                .build();
 
-        Assertions.assertEquals(updatePostDtoWithPicture, postService.updatePost(post.getId(), updatePostDto, multipartFile));
+        when(postMapper.toEvent(post)).thenReturn(event);
+        when(postMapper.toResponse(post)).thenReturn(response);
+
+        Assertions.assertEquals(response, postService.updatePost(post.getId(), updateRequest, multipartFile));
         // Раньше картинки не было — удалять из хранилища нечего.
         verify(imageStorageService, never()).deleteImage(any());
-        verify(postRepository, times(1)).save(updatePost);
-        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(updatePostDtoWithPicture));
+        // Новая картинка назначена посту.
+        Assertions.assertEquals(IMAGE_NAME, post.getImageName());
+        verify(postRepository, never()).save(any(Post.class));
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
     }
 
     // Апдейт без файла: прежняя картинка сохраняется (правка текста не
@@ -473,7 +585,6 @@ class PostServiceImplTest {
                 .role(Role.ROLE_USER)
                 .friends(Collections.emptySet())
                 .followers(Collections.emptySet())
-                .posts(new ArrayList<>())
                 .build();
 
         Post post = Post.builder()
@@ -485,49 +596,44 @@ class PostServiceImplTest {
                 .user(user)
                 .build();
 
-        user.setPosts(List.of(post));
 
-        PostDto updatePostDto = PostDto.builder()
+        PostRequest updateRequest = PostRequest.builder()
                 .description("Update description")
                 .message("Update message")
-                .build();
-
-        Post updatePost = Post.builder()
-                .description("Update description")
-                .message("Update message")
-                .createdAt(LocalDateTime.now())
                 .build();
 
         when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(postMapper.toEntity(updatePostDto)).thenReturn(updatePost);
         when(imageStorageService.getPresignedUrl("UUID + Date + picture.jpg")).thenReturn(IMAGE_URL);
 
-        // Файла нет: imageName остаётся прежним.
-        updatePost.setImageName("UUID + Date + picture.jpg");
-        updatePost.setId(post.getId());
-        updatePost.setUser(post.getUser());
-
-        PostDto expectedDto = PostDto.builder()
+        PostCreatedEvent event = PostCreatedEvent.builder()
                 .id(1L)
-                .createdAt(updatePost.getCreatedAt())
-                .description(updatePost.getDescription())
-                .message(updatePost.getMessage())
+                .createdAt(post.getCreatedAt())
+                .description("Update description")
+                .message("Update message")
                 .imageName("UUID + Date + picture.jpg")
                 .imageLink(IMAGE_URL)
                 .build();
 
-        when(postMapper.toDto(updatePost)).thenReturn(expectedDto);
+        PostResponse expectedResponse = PostResponse.builder()
+                .id(1L)
+                .createdAt(post.getCreatedAt())
+                .description("Update description")
+                .message("Update message")
+                .imageLink(IMAGE_URL)
+                .build();
 
-        Assertions.assertEquals(expectedDto, postService.updatePost(post.getId(), updatePostDto, null));
+        when(postMapper.toEvent(post)).thenReturn(event);
+        when(postMapper.toResponse(post)).thenReturn(expectedResponse);
+
+        Assertions.assertEquals(expectedResponse, postService.updatePost(post.getId(), updateRequest, null));
         verify(imageStorageService, never()).uploadImage(any());
         verify(imageStorageService, never()).deleteImage(any());
-        verify(postRepository, times(1)).save(updatePost);
-        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(expectedDto));
+        // Файла нет: imageName остаётся прежним.
+        Assertions.assertEquals("UUID + Date + picture.jpg", post.getImageName());
+        verify(postRepository, never()).save(any(Post.class));
+        verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
     }
 
     // Удаление поста с картинкой: картинка удаляется вместе с постом.
@@ -541,7 +647,6 @@ class PostServiceImplTest {
                 .role(Role.ROLE_USER)
                 .friends(Collections.emptySet())
                 .followers(Collections.emptySet())
-                .posts(new ArrayList<>())
                 .build();
 
         Post post = Post.builder()
@@ -553,18 +658,12 @@ class PostServiceImplTest {
                 .user(user)
                 .build();
 
-        user.setPosts(List.of(post));
 
         when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
-
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        Assertions.assertTrue(post.getUser().getName().equals(user.getName()));
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
         Assertions.assertEquals(post.getId(), postService.deletePost(post.getId()));
-        // Картинка удаляется вместе с постом.
+        // Картинка удаляется вместе с постом (вне транзакции — сразу).
         verify(imageStorageService, times(1)).deleteImage("UUID + Date + picture.jpg");
         verify(postRepository, times(1)).delete(post);
     }
@@ -580,7 +679,6 @@ class PostServiceImplTest {
                 .role(Role.ROLE_USER)
                 .friends(Collections.emptySet())
                 .followers(Collections.emptySet())
-                .posts(new ArrayList<>())
                 .build();
 
         Post post = Post.builder()
@@ -592,15 +690,9 @@ class PostServiceImplTest {
                 .user(user)
                 .build();
 
-        user.setPosts(List.of(post));
 
         when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
-
-        doReturn(user.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        Assertions.assertTrue(post.getUser().getName().equals(user.getName()));
+        when(currentUserProvider.currentUser()).thenReturn(user);
 
         Assertions.assertEquals(post.getId(), postService.deletePost(post.getId()));
         verify(imageStorageService, never()).deleteImage(any());
@@ -614,21 +706,18 @@ class PostServiceImplTest {
                 .id(1L)
                 .name("Sergey")
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         User user3 = User.builder()
                 .id(3L)
                 .name("Alina")
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
         Post post1 = Post.builder()
@@ -649,36 +738,28 @@ class PostServiceImplTest {
                 .user(user3)
                 .build();
 
-        user2.setPosts(List.of(post1));
-        user3.setPosts(List.of(post2));
         user1.addFollower(user2);
         user1.addFollower(user3);
 
-        PostDto postDto1 = PostDto.builder()
+        PostResponse postResponse1 = PostResponse.builder()
                 .id(1L)
                 .createdAt(post1.getCreatedAt())
                 .description(post1.getDescription())
                 .message(post1.getMessage())
-                .imageName(post1.getImageName())
                 .imageLink("http://localhost:9000/images/UUID_Date_picture1.jpg")
                 .authorName(post1.getUser().getName())
                 .build();
 
-        PostDto postDto2 = PostDto.builder()
+        PostResponse postResponse2 = PostResponse.builder()
                 .id(2L)
                 .createdAt(post2.getCreatedAt())
                 .description(post2.getDescription())
                 .message(post2.getMessage())
-                .imageName(post2.getImageName())
                 .imageLink("http://localhost:9000/images/UUID_Date_picture2.jpg")
                 .authorName(post2.getUser().getName())
                 .build();
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
+        when(currentUserProvider.currentUser()).thenReturn(user1);
 
         when(pageRequest.getPageNumber()).thenReturn(0);
         when(pageRequest.getPageSize()).thenReturn(2);
@@ -694,14 +775,13 @@ class PostServiceImplTest {
 
         when(postRepository.getLastPostsFollowers(user1.getId(), pageRequest)).thenReturn(lastPostsFollowers);
 
-        List<Post> content = lastPostsFollowers.getContent();
+        when(postMapper.toResponse(post1)).thenReturn(postResponse1);
+        when(postMapper.toResponse(post2)).thenReturn(postResponse2);
 
-        when(postMapper.toListDto(content)).thenReturn(List.of(postDto1, postDto2));
-
-        Assertions.assertEquals(List.of(postDto1, postDto2), postService.getFeed(pageRequest));
-        Assertions.assertNotEquals(List.of(postDto2, postDto1), postService.getFeed(pageRequest));
-        Assertions.assertNotEquals(List.of(postDto1), postService.getFeed(pageRequest));
-        Assertions.assertNotEquals(List.of(postDto2), postService.getFeed(pageRequest));
+        Assertions.assertEquals(List.of(postResponse1, postResponse2), postService.getFeed(pageRequest));
+        Assertions.assertNotEquals(List.of(postResponse2, postResponse1), postService.getFeed(pageRequest));
+        Assertions.assertNotEquals(List.of(postResponse1), postService.getFeed(pageRequest));
+        Assertions.assertNotEquals(List.of(postResponse2), postService.getFeed(pageRequest));
     }
 
     // Нет подписок — лента пустая (старое имя сценария: только посты подписок).
@@ -711,14 +791,9 @@ class PostServiceImplTest {
                 .id(1L)
                 .name("Sergey")
                 .followers(new HashSet<>())
-                .posts(new ArrayList<>())
                 .build();
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-
-        when(userRepository.findByName(user1.getName())).thenReturn(Optional.of(user1));
+        when(currentUserProvider.currentUser()).thenReturn(user1);
 
         when(pageRequest.getPageNumber()).thenReturn(0);
         when(pageRequest.getPageSize()).thenReturn(2);
@@ -749,7 +824,6 @@ class PostServiceImplTest {
                 .user(user1)
                 .build();
 
-        user1.setPosts(List.of(post));
 
         User user2 = User.builder()
                 .id(2L)
@@ -757,12 +831,11 @@ class PostServiceImplTest {
                 .role(Role.ROLE_ADMIN)
                 .build();
 
-        PostDto postDto = PostDto.builder()
+        PostResponse response = PostResponse.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
                 .description(post.getDescription())
                 .message(post.getMessage())
-                .imageName(post.getImageName())
                 .imageLink("http://localhost:9000/images/UUID_Date_picture.jpg")
                 .build();
 
@@ -770,14 +843,13 @@ class PostServiceImplTest {
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
         when(postRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(post)));
-        when(postMapper.toListDto(List.of(post))).thenReturn(List.of(postDto));
+        when(postMapper.toResponse(post)).thenReturn(response);
         // Свежая presigned-ссылка генерируется при выдаче (колонки в БД нет).
         when(imageStorageService.getPresignedUrl("UUID + Date + picture.jpg"))
                 .thenReturn("http://localhost:9000/images/UUID_Date_picture.jpg");
 
-        Assertions.assertEquals(List.of(postDto), postService.getAllPosts(PageRequest.of(0, 10)));
+        Assertions.assertEquals(List.of(response), postService.getAllPosts(PageRequest.of(0, 10)));
     }
 
     // Не-администратор не может читать все посты -> ForbiddenException.
@@ -799,7 +871,8 @@ class PostServiceImplTest {
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        when(userRepository.getAllNameAdmins()).thenReturn(List.of(user2.getName()));
+        // Проверка прав отклоняет не-администратора.
+        doThrow(ForbiddenException.class).when(adminAccessChecker).checkAdminAccess();
 
         // Не-администратор не может читать все посты.
         Assertions.assertThrows(ForbiddenException.class, () -> postService.getAllPosts(PageRequest.of(0, 10)));

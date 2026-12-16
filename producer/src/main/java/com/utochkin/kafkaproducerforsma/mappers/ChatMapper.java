@@ -1,28 +1,33 @@
 package com.utochkin.kafkaproducerforsma.mappers;
 
 
-import com.utochkin.kafkaproducerforsma.dto.ChatDto;
+import com.utochkin.kafkaproducerforsma.dto.response.ChatResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MyChatResponse;
 import com.utochkin.kafkaproducerforsma.models.Chat;
+import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
 import java.util.List;
 
 /**
- * Маппер чатов. Id участников выдаются в детерминированном порядке
- * (сортировка по id): firstUserId — меньший id, secondUserId — больший.
+ * Маппер чатов: сущность -> ответ. Id участников выдаются в детерминированном
+ * порядке (сортировка по id), а не в случайном порядке HashSet.
  */
 @Mapper(componentModel = "spring")
 public interface ChatMapper {
-    // DTO -> сущность; участники назначаются в сервисе.
-    @Mapping(target = "messages", ignore = true)
-    Chat toChat(ChatDto chatDto);
 
-    // Сущность -> DTO; из множества users сначала достаётся меньший id,
-    // затем больший — без сортировки HashSet отдавал их в случайном порядке.
-    @Mapping(target = "firstUserId", expression = "java(chatDto.getUsers().stream().map(User::getId).sorted().findFirst().get())")
-    @Mapping(target = "secondUserId", expression = "java(chatDto.getUsers().stream().map(User::getId).sorted().skip(1).findFirst().orElse(null))")
-    ChatDto toDto(Chat chat);
+    // Сущность -> ответ. В memberIds попадают только участники со статусом
+    // ACTIVE: вышедший из чата пользователь теряет к нему доступ. Пустой
+    // список участников — штатная ситуация, исключение не бросается.
+    @Mapping(target = "memberIds", expression = "java(chat.getActiveMemberIds())")
+    ChatResponse toResponse(Chat chat);
 
-    List<ChatDto> toListDto(List<Chat> chats);
+    List<ChatResponse> toListResponse(List<Chat> chats);
+
+    // Чат в списке чатов пользователя. Статус участия самого пользователя
+    // приходит параметром: он зависит от того, кто смотрит список, и в
+    // самой сущности чата не хранится.
+    @Mapping(target = "memberIds", expression = "java(chat.getActiveMemberIds())")
+    MyChatResponse toMyResponse(Chat chat, ParticipantStatus status);
 }

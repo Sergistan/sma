@@ -1,8 +1,9 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 
-import com.utochkin.kafkaproducerforsma.dto.UserDto;
 import com.utochkin.kafkaproducerforsma.dto.response.ErrorResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.IdResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -14,7 +15,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -24,6 +26,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 /**
  * REST-контроллер пользователей: дружба, подписки, списки.
  * Список всех пользователей доступен только администратору (@PreAuthorize).
@@ -31,7 +35,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/users")
 @RequiredArgsConstructor
-@Tag(name = "User endpoints", description = "User API")
+@Tag(name = "Эндпоинты пользователей", description = "API пользователей")
 public class UserController {
 
     private final UserService userService;
@@ -39,14 +43,16 @@ public class UserController {
     @PostMapping("/{recipientId}/friend-requests")
     @Operation(summary = "Отправка заявки «добавить в друзья» получателю")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Заявка отправлена", content = @Content(schema = @Schema(implementation = String.class),
+            @ApiResponse(responseCode = "201", description = "Заявка отправлена", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Пользователь с id = 1 отправил заявку в друзья пользователю с id = 2"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
+            @ApiResponse(responseCode = "400", description = "Некорректный запрос (заявка самому себе, уже дружат)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> sendFriendRequest(@PathVariable @Parameter(name = "recipientId", description = "ID пользователя, которому отправляется заявка «добавить в друзья»",
+    public ResponseEntity<String> sendFriendRequest(@PathVariable @Parameter(name = "recipientId", description = "ID пользователя, которому отправляется заявка «добавить в друзья»",
                                                          in = ParameterIn.PATH, example = "2") Long recipientId) {
         Long requesterId = userService.sendFriendRequest(recipientId);
-        return new ResponseEntity<>(String.format("Пользователь с id = %s отправил заявку в друзья пользователю с id = %s", requesterId, recipientId), HttpStatus.OK);
+        return ResponseEntity.status(HttpStatus.CREATED).body(String.format("Пользователь с id = %s отправил заявку в друзья пользователю с id = %s", requesterId, recipientId));
     }
 
     @PutMapping("/{requesterId}/friend-requests")
@@ -54,12 +60,14 @@ public class UserController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Заявка принята", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Пользователь с id = 2 принял заявку в друзья от пользователя с id = 1"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
+            @ApiResponse(responseCode = "400", description = "Некорректный запрос (нет заявки, уже дружат)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> acceptFriendRequest(@PathVariable @Parameter(name = "requesterId", description = "ID пользователя, отправившего заявку «добавить в друзья»",
+    public ResponseEntity<String> acceptFriendRequest(@PathVariable @Parameter(name = "requesterId", description = "ID пользователя, отправившего заявку «добавить в друзья»",
             in = ParameterIn.PATH, example = "1") Long requesterId) {
         Long accepterId = userService.acceptFriendRequest(requesterId);
-        return new ResponseEntity<>(String.format("Пользователь с id = %s принял заявку в друзья от пользователя с id = %s", accepterId, requesterId), HttpStatus.OK);
+        return ResponseEntity.ok(String.format("Пользователь с id = %s принял заявку в друзья от пользователя с id = %s", accepterId, requesterId));
     }
 
     @DeleteMapping("/{requesterId}/friend-requests")
@@ -67,12 +75,14 @@ public class UserController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Заявка отклонена", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Пользователь с id = 2 отклонил заявку в друзья от пользователя с id = 1"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
+            @ApiResponse(responseCode = "400", description = "Некорректный запрос (нет заявки, заявка уже принята)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> rejectFriendRequest(@PathVariable @Parameter(name = "requesterId", description = "ID пользователя, отправившего заявку «добавить в друзья»",
+    public ResponseEntity<String> rejectFriendRequest(@PathVariable @Parameter(name = "requesterId", description = "ID пользователя, отправившего заявку «добавить в друзья»",
             in = ParameterIn.PATH, example = "1") Long requesterId) {
         Long rejecterId = userService.rejectFriendRequest(requesterId);
-        return new ResponseEntity<>(String.format("Пользователь с id = %s отклонил заявку в друзья от пользователя с id = %s", rejecterId, requesterId), HttpStatus.OK);
+        return ResponseEntity.ok(String.format("Пользователь с id = %s отклонил заявку в друзья от пользователя с id = %s", rejecterId, requesterId));
     }
 
     @DeleteMapping("/me/following/{userId}")
@@ -80,12 +90,14 @@ public class UserController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Отписка выполнена", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Пользователь с id = 1 отписался от пользователя с id = 2"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
+            @ApiResponse(responseCode = "400", description = "Некорректный запрос (нет подписки)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> unfollowUser(@PathVariable @Parameter(name = "userId", description = "ID пользователя, от которого отписывается текущий пользователь",
+    public ResponseEntity<String> unfollowUser(@PathVariable @Parameter(name = "userId", description = "ID пользователя, от которого отписывается текущий пользователь",
                                                     in = ParameterIn.PATH, example = "2") Long userId) {
         Long unfollowerId = userService.unfollowUser(userId);
-        return new ResponseEntity<>(String.format("Пользователь с id = %s отписался от пользователя с id = %s", unfollowerId, userId), HttpStatus.OK);
+        return ResponseEntity.ok(String.format("Пользователь с id = %s отписался от пользователя с id = %s", unfollowerId, userId));
     }
 
     @DeleteMapping("/{friendId}/friends")
@@ -93,56 +105,64 @@ public class UserController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Друг удалён", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Пользователь с id = 1 удалил из друзей пользователя с id = 2"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
+            @ApiResponse(responseCode = "400", description = "Некорректный запрос (нет такого друга)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> deleteFriend(@PathVariable @Parameter(name = "friendId", description = "ID пользователя, которого удаляют из друзей",
+    public ResponseEntity<String> deleteFriend(@PathVariable @Parameter(name = "friendId", description = "ID пользователя, которого удаляют из друзей",
                                                   in = ParameterIn.PATH, example = "2") Long friendId) {
         Long initiatorId = userService.deleteFriend(friendId);
-        return new ResponseEntity<>(String.format("Пользователь с id = %s удалил из друзей пользователя с id = %s", initiatorId, friendId), HttpStatus.OK);
+        return ResponseEntity.ok(String.format("Пользователь с id = %s удалил из друзей пользователя с id = %s", initiatorId, friendId));
     }
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Получение всех пользователей из базы данных (доступно только пользователям с ролью ADMIN)")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Все пользователи получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = UserDto.class)))),
-            @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "200", description = "Все пользователи получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = UserResponse.class)))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getAllUsers(@NotNull @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
-                                         @NotNull @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество пользователей на странице") int size) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("id").ascending());
-        return new ResponseEntity<>(userService.getAllUsers(pageable), HttpStatus.OK);
+    public ResponseEntity<List<UserResponse>> getAllUsers(@Min(0) @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                                         @Min(1) @Max(100) @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество пользователей на странице") int size) {
+        Pageable pageable = PageRequest.of(page, size, Sort.by("id"));
+        return ResponseEntity.ok(userService.getAllUsers(pageable));
     }
 
     @GetMapping("/id-by-username")
     @Operation(summary = "Получение id пользователя по его имени")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Id получен", content = @Content(schema = @Schema(implementation = Long.class), examples = @ExampleObject("1"))),
+            @ApiResponse(responseCode = "200", description = "Id получен", content = @Content(mediaType = "application/json", schema = @Schema(implementation = IdResponse.class),
+                    examples = @ExampleObject("{\"id\": 1}"))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<Long> getUserIdByUsername(@NotNull @RequestParam @Parameter(name = "username", description = "Имя пользователя, по которому ищется id",
+    public ResponseEntity<IdResponse> getUserIdByUsername(@RequestParam @Parameter(name = "username", description = "Имя пользователя, по которому ищется id",
             in = ParameterIn.QUERY, example = "Sergey") String username) {
-        return new ResponseEntity<>(userService.getUserIdByUsername(username), HttpStatus.OK);
+        return ResponseEntity.ok(new IdResponse(userService.getUserIdByUsername(username)));
     }
 
     @GetMapping("/me/friends")
-    @Operation(summary = "Получение всех друзей текущего пользователя")
+    @Operation(summary = "Получение друзей текущего пользователя постранично")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Друзья получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = UserDto.class)))),
+            @ApiResponse(responseCode = "200", description = "Друзья получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = UserResponse.class)))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getFriendsOfCurrentUser() {
-        return new ResponseEntity<>(userService.getFriendsOfCurrentUser(), HttpStatus.OK);
+    public ResponseEntity<List<UserResponse>> getFriendsOfCurrentUser(@Min(0) @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                                                      @Min(1) @Max(100) @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество друзей на странице") int size) {
+        return ResponseEntity.ok(userService.getFriendsOfCurrentUser(PageRequest.of(page, size)));
     }
 
     @GetMapping("/me/followers")
-    @Operation(summary = "Получение всех подписчиков текущего пользователя")
+    @Operation(summary = "Получение подписчиков текущего пользователя постранично")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Подписчики получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = UserDto.class)))),
+            @ApiResponse(responseCode = "200", description = "Подписчики получены", content = @Content(mediaType = "application/json", array = @ArraySchema(schema = @Schema(implementation = UserResponse.class)))),
+            @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<?> getFollowersOfCurrentUser() {
-        return new ResponseEntity<>(userService.getFollowersOfCurrentUser(), HttpStatus.OK);
+    public ResponseEntity<List<UserResponse>> getFollowersOfCurrentUser(@Min(0) @RequestParam(defaultValue = "0") @Parameter(name = "page", description = "Номер отображаемой страницы (начиная с 0)") int page,
+                                                                        @Min(1) @Max(100) @RequestParam(defaultValue = "10") @Parameter(name = "size", description = "Количество подписчиков на странице") int size) {
+        return ResponseEntity.ok(userService.getFollowersOfCurrentUser(PageRequest.of(page, size)));
     }
 }

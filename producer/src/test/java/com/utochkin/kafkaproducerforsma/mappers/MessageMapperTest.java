@@ -1,26 +1,35 @@
 package com.utochkin.kafkaproducerforsma.mappers;
 
-import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.dto.UpdateMessageDto;
+import com.utochkin.kafkaproducerforsma.dto.request.SendMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.UpdateMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UpdateMessageResponse;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.Message;
 import com.utochkin.kafkaproducerforsma.models.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.mapstruct.factory.Mappers;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Регрессионные тесты маппера сообщений: раньше sentAt при чтении и
  * обновлении перезаписывался текущим временем (LocalDateTime.now()).
+ * Проверяются также контракты создания сообщения (время ставит маппер,
+ * отправителя и чат передаёт сервис) и null-стратегия обновления: пустое
+ * поле запроса не затирает значение сущности.
  */
 class MessageMapperTest {
 
-    private final MessageMapper messageMapper = new MessageMapperImpl();
+    private final MessageMapper messageMapper = Mappers.getMapper(MessageMapper.class);
+
+    private static final LocalDateTime SENT_AT = LocalDateTime.of(2024, 1, 12, 13, 56);
 
     // При чтении сообщения sentAt берётся из сущности, а не генерируется заново.
     @Test
-    void toMessageDtoMapsSentAtFromEntity() {
+    void toResponseMapsSentAtFromEntity() {
         LocalDateTime sentAt = LocalDateTime.of(2024, 1, 12, 13, 56);
         Message message = Message.builder()
                 .id(1L)
@@ -30,11 +39,30 @@ class MessageMapperTest {
                 .chat(Chat.builder().id(1L).build())
                 .build();
 
-        MessageDto dto = messageMapper.toMessageDto(message);
+        MessageResponse response = messageMapper.toResponse(message);
 
-        Assertions.assertEquals(sentAt, dto.getSentAt());
-        Assertions.assertEquals("Sergey", dto.getSenderName());
-        Assertions.assertEquals(1L, dto.getChatId());
+        Assertions.assertEquals(sentAt, response.getSentAt());
+        Assertions.assertEquals("Sergey", response.getSenderName());
+        Assertions.assertEquals(1L, response.getChatId());
+        Assertions.assertEquals(1L, response.getId());
+        Assertions.assertEquals("Text", response.getText());
+    }
+
+    // Создание сообщения: время проставляет маппер, отправителя и чат
+    // передаёт сервис, id назначает БД.
+    @Test
+    void toMessageSetsSentAtAndTakesSenderAndChat() {
+        SendMessageRequest request = SendMessageRequest.builder().text("Text").build();
+        User sender = User.builder().id(1L).name("Sergey").build();
+        Chat chat = Chat.builder().id(2L).build();
+
+        Message message = messageMapper.toMessage(request, sender, chat);
+
+        Assertions.assertEquals("Text", message.getText());
+        Assertions.assertNotNull(message.getSentAt());
+        Assertions.assertNull(message.getId());
+        Assertions.assertSame(sender, message.getSender());
+        Assertions.assertSame(chat, message.getChat());
     }
 
     // Редактирование текста не должно менять исходное время создания.
@@ -48,11 +76,84 @@ class MessageMapperTest {
                 .sender(User.builder().id(1L).name("Sergey").build())
                 .chat(Chat.builder().id(1L).build())
                 .build();
-        UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, 1L, "New text", "Sergey", false);
+        UpdateMessageRequest request = new UpdateMessageRequest(1L, "New text");
 
-        Message updated = messageMapper.update(message, updateMessageDto);
+        Message updated = messageMapper.update(message, request);
 
         Assertions.assertEquals("New text", updated.getText());
         Assertions.assertEquals(sentAt, updated.getSentAt());
+        // Служебные поля правкой не трогаются: id остаётся прежним, а отправитель
+        // и чат — те же объекты.
+        Assertions.assertEquals(1L, updated.getId());
+        Assertions.assertSame(message.getSender(), updated.getSender());
+        Assertions.assertSame(message.getChat(), updated.getChat());
+    }
+
+    // Null-стратегия маппера: пустое поле запроса не затирает значение
+    // сущности (текст остаётся прежним, время — тоже).
+    @Test
+    void updateKeepsEntityValuesWhenRequestTextIsNull() {
+        Message message = Message.builder()
+                .id(1L)
+                .text("Old text")
+                .sentAt(SENT_AT)
+                .sender(User.builder().id(1L).name("Sergey").build())
+                .chat(Chat.builder().id(1L).build())
+                .build();
+        UpdateMessageRequest request = new UpdateMessageRequest(1L, null);
+
+        Message updated = messageMapper.update(message, request);
+
+        Assertions.assertEquals("Old text", updated.getText());
+        Assertions.assertEquals(SENT_AT, updated.getSentAt());
+        // Маппер правит сущность на месте и возвращает её же.
+        Assertions.assertSame(message, updated);
+    }
+
+    // Ответ на редактирование: текст и данные сообщения из сущности, а
+    // признак успеха (updated) выставляет сервис — маппер его не трогает.
+    @Test
+    void toUpdateResponseMapsTextAndLeavesUpdatedFlagToService() {
+        Message message = Message.builder()
+                .id(1L)
+                .text("New text")
+                .sentAt(SENT_AT)
+                .sender(User.builder().id(1L).name("Sergey").build())
+                .chat(Chat.builder().id(2L).build())
+                .build();
+
+        UpdateMessageResponse response = messageMapper.toUpdateResponse(message);
+
+        Assertions.assertEquals(1L, response.getId());
+        Assertions.assertEquals("New text", response.getUpdatedText());
+        Assertions.assertEquals("Sergey", response.getSenderName());
+        Assertions.assertEquals(2L, response.getChatId());
+        Assertions.assertFalse(response.isUpdated());
+    }
+
+    // Список сообщений маппится по одному в один.
+    @Test
+    void toListResponseMapsEveryMessage() {
+        Message first = Message.builder()
+                .id(1L)
+                .text("First")
+                .sentAt(SENT_AT)
+                .sender(User.builder().id(1L).name("Sergey").build())
+                .chat(Chat.builder().id(1L).build())
+                .build();
+        Message second = Message.builder()
+                .id(2L)
+                .text("Second")
+                .sentAt(SENT_AT)
+                .sender(User.builder().id(1L).name("Sergey").build())
+                .chat(Chat.builder().id(1L).build())
+                .build();
+
+        List<MessageResponse> responses = messageMapper.toListResponse(List.of(first, second));
+
+        Assertions.assertEquals(2, responses.size());
+        Assertions.assertEquals("First", responses.get(0).getText());
+        Assertions.assertEquals(2L, responses.get(1).getId());
+        Assertions.assertEquals("Second", responses.get(1).getText());
     }
 }

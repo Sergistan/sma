@@ -13,6 +13,7 @@ import lombok.Data;
 @Schema(description = "Возвращаемая ошибка")
 public class ErrorResponse {
 
-    @Schema(description = "Возвращаемая ошибка", example = "Error", type = "string")
+    // Человекочитаемое сообщение об ошибке.
+    @Schema(description = "Возвращаемая ошибка", example = "Ошибка", type = "string")
     String messageError;
 }

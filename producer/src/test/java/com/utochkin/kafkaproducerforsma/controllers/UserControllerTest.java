@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 import com.utochkin.kafkaproducerforsma.config.AppConfig;
-import com.utochkin.kafkaproducerforsma.dto.UserDto;
+import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -69,7 +70,7 @@ class UserControllerTest {
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/users/" + recipientId + "/friend-requests"))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(content().string("Пользователь с id = 1 отправил заявку в друзья пользователю с id = 2"));
     }
 
@@ -210,19 +211,19 @@ class UserControllerTest {
     @WithMockUser(roles = "ADMIN")
     // Все пользователи (только ADMIN).
     void getAllUsers() throws Exception {
-        UserDto userDto1 = UserDto.builder()
+        UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
                 .name("Sergey")
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        UserDto userDto2 = UserDto.builder()
+        UserResponse userDto2 = UserResponse.builder()
                 .id(2L)
                 .name("Ilya")
                 .email("dzaga73i98@gmail.com")
                 .build();
 
-        List<UserDto> userDtoList = List.of(userDto1, userDto2);
+        List<UserResponse> userDtoList = List.of(userDto1, userDto2);
 
         when(userService.getAllUsers(any())).thenReturn(userDtoList);
 
@@ -241,19 +242,19 @@ class UserControllerTest {
     @WithMockUser(roles = "USER")
     // Все пользователи не-админом -> 403.
     void getAllUsersNotAdmin() throws Exception {
-        UserDto userDto1 = UserDto.builder()
+        UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
                 .name("Sergey")
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        UserDto userDto2 = UserDto.builder()
+        UserResponse userDto2 = UserResponse.builder()
                 .id(2L)
                 .name("Ilya")
                 .email("dzaga73i98@gmail.com")
                 .build();
 
-        List<UserDto> userDtoList = List.of(userDto1, userDto2);
+        List<UserResponse> userDtoList = List.of(userDto1, userDto2);
 
         when(userService.getAllUsers(any())).thenReturn(userDtoList);
 
@@ -275,7 +276,7 @@ class UserControllerTest {
                         .get("/api/v1/users/id-by-username")
                         .param("username", username))
                 .andExpect(status().isOk())
-                .andExpect(content().string("1"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1));
     }
 
     @Test
@@ -295,21 +296,21 @@ class UserControllerTest {
     @WithMockUser(roles = "USER")
     // Список друзей текущего пользователя.
     void getFriendsOfCurrentUser() throws Exception {
-        UserDto userDto1 = UserDto.builder()
+        UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
                 .name("Sergey")
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        UserDto userDto2 = UserDto.builder()
+        UserResponse userDto2 = UserResponse.builder()
                 .id(2L)
                 .name("Ilya")
                 .email("dzaga73i98@gmail.com")
                 .build();
 
-        List<UserDto> userDtoList = List.of(userDto1, userDto2);
+        List<UserResponse> userDtoList = List.of(userDto1, userDto2);
 
-        when(userService.getFriendsOfCurrentUser()).thenReturn(userDtoList);
+        when(userService.getFriendsOfCurrentUser(PageRequest.of(0, 10))).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/users/me/friends"))
@@ -324,9 +325,23 @@ class UserControllerTest {
 
     @Test
     @WithMockUser(roles = "USER")
+    // Явные page/size прокидываются в сервис как Pageable.
+    void getFriendsOfCurrentUserWithParams() throws Exception {
+        when(userService.getFriendsOfCurrentUser(PageRequest.of(2, 5))).thenReturn(Collections.emptyList());
+
+        mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/users/me/friends")
+                        .param("page", "2")
+                        .param("size", "5"))
+                .andExpect(status().isOk())
+                .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
     // Нет друзей -> пустой список.
     void getFriendsOfCurrentUserWhenNoFriends() throws Exception {
-        when(userService.getFriendsOfCurrentUser()).thenReturn(Collections.emptyList());
+        when(userService.getFriendsOfCurrentUser(PageRequest.of(0, 10))).thenReturn(Collections.emptyList());
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/users/me/friends"))
@@ -338,21 +353,21 @@ class UserControllerTest {
     @WithMockUser(roles = "USER")
     // Список подписчиков текущего пользователя.
     void getFollowersOfCurrentUser() throws Exception {
-        UserDto userDto1 = UserDto.builder()
+        UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
                 .name("Sergey")
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        UserDto userDto2 = UserDto.builder()
+        UserResponse userDto2 = UserResponse.builder()
                 .id(2L)
                 .name("Ilya")
                 .email("dzaga73i98@gmail.com")
                 .build();
 
-        List<UserDto> userDtoList = List.of(userDto1, userDto2);
+        List<UserResponse> userDtoList = List.of(userDto1, userDto2);
 
-        when(userService.getFollowersOfCurrentUser()).thenReturn(userDtoList);
+        when(userService.getFollowersOfCurrentUser(PageRequest.of(0, 10))).thenReturn(userDtoList);
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/users/me/followers"))
@@ -369,7 +384,7 @@ class UserControllerTest {
     @WithMockUser(roles = "USER")
     // Нет подписчиков -> пустой список.
     void getFollowersOfCurrentUserWhenNoFollowers() throws Exception {
-        when(userService.getFollowersOfCurrentUser()).thenReturn(Collections.emptyList());
+        when(userService.getFollowersOfCurrentUser(PageRequest.of(0, 10))).thenReturn(Collections.emptyList());
 
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/users/me/followers"))

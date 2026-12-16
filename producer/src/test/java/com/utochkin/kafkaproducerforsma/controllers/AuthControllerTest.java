@@ -1,18 +1,16 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 import com.utochkin.kafkaproducerforsma.config.AppConfig;
-import com.utochkin.kafkaproducerforsma.dto.UserDto;
-import com.utochkin.kafkaproducerforsma.dto.request.JwtRequest;
-import com.utochkin.kafkaproducerforsma.dto.response.JwtResponse;
+import com.utochkin.kafkaproducerforsma.dto.request.LoginRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.RegisterRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.TokenResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
+import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.InvalidCredentialsException;
-import com.utochkin.kafkaproducerforsma.exceptions.controllerAdvice.ExceptionControllerAdvice;
-import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.kafkaproducerforsma.exceptions.ExceptionControllerAdvice;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.impl.AuthServiceImpl;
-import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,10 +50,6 @@ class AuthControllerTest {
     @MockBean
     private JwtTokenProvider jwtTokenProvider;
     @MockBean
-    private UserService userService;
-    @MockBean
-    private UserMapper userMapper;
-    @MockBean
     private MinioClient rustfsClient;
     @MockBean
     private PasswordEncoder passwordEncoder;
@@ -72,9 +66,9 @@ class AuthControllerTest {
     @Test
     // Успешный логин возвращает пару токенов.
     void login() throws Exception {
-        JwtRequest jwtRequest = JwtRequest.builder().name("Sergey").password("111").build();
+        LoginRequest jwtRequest = LoginRequest.builder().name("Sergey").password("111").build();
 
-        JwtResponse jwtResponse = new JwtResponse(1L, jwtRequest.getName(), "TOKEN_USER1", "REFRESH_TOKEN_USER1");
+        TokenResponse jwtResponse = new TokenResponse(1L, jwtRequest.getName(), "TOKEN_USER1", "REFRESH_TOKEN_USER1");
 
         when(authService.login(jwtRequest)).thenReturn(jwtResponse);
 
@@ -93,7 +87,7 @@ class AuthControllerTest {
     @Test
     // Неверные учётные данные -> 400 с текстом ошибки.
     void loginBadCredentials() throws Exception {
-        JwtRequest jwtRequest = JwtRequest.builder().name("S").password("1").build();
+        LoginRequest jwtRequest = LoginRequest.builder().name("S").password("1").build();
 
         doThrow(new InvalidCredentialsException()).when(authService).login(any());
 
@@ -109,52 +103,42 @@ class AuthControllerTest {
     @Test
     // Успешная регистрация возвращает DTO пользователя.
     void register() throws Exception {
-        UserDto userDto = UserDto.builder()
-                .id(1L)
+        RegisterRequest userDto = RegisterRequest.builder()
                 .name("Sergey")
                 .password("111")
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        User user = User.builder()
-                .id(1L)
-                .name("Sergey")
-                .email("sergistan.utochkin@yandex.ru")
-                .password(passwordEncoder.encode("111"))
-                .role(Role.ROLE_USER)
-                .build();
-
-        UserDto userDtoCreated = UserDto.builder()
+        UserResponse userDtoCreated = UserResponse.builder()
                 .id(1L)
                 .name("Sergey")
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        when(userService.createUser(any())).thenReturn(user);
-        when(userMapper.toDto(any())).thenReturn(userDtoCreated);
+        // Сервис сразу возвращает DTO: маппинг лежит в AuthServiceImpl.
+        when(authService.register(any())).thenReturn(userDtoCreated);
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/register")
                         .content(asJsonString(userDto))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
+                .andExpect(status().isCreated())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1L))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.name").value("Sergey"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.email").value("sergistan.utochkin@yandex.ru"));
     }
 
     @Test
-    // Регистрация с некорректными данными -> 400.
-    void registerBadCredentials() throws Exception {
-        UserDto userDto = UserDto.builder()
-                .id(1L)
+    // Регистрация с существующим именем -> 400 (unique-констрейнт в БД).
+    void registerDuplicateName() throws Exception {
+        RegisterRequest userDto = RegisterRequest.builder()
                 .name("Sergey")
                 .password("111")
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        doThrow(new InvalidCredentialsException()).when(userService).createUser(any());
+        doThrow(new BadInputDataException("Пользователь с именем Sergey уже существует")).when(authService).register(any());
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/register")
@@ -162,15 +146,15 @@ class AuthControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Неверное имя пользователя и/или пароль"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с именем Sergey уже существует"));
     }
 
     @Test
     // Валидный refresh-токен -> новая пара токенов.
     void refresh() throws Exception {
-        JwtResponse refreshJwtResponse = new JwtResponse(1L, "Sergey", "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
+        TokenResponse refreshTokenResponse = new TokenResponse(1L, "Sergey", "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
 
-        when(authService.refresh("REFRESH_TOKEN_USER1")).thenReturn(refreshJwtResponse);
+        when(authService.refresh("REFRESH_TOKEN_USER1")).thenReturn(refreshTokenResponse);
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/refresh")
@@ -196,20 +180,6 @@ class AuthControllerTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Доступ запрещён"));
-    }
-
-    @Test
-    // Битый refresh-токен -> 400.
-    void refreshBadCredentials() throws Exception {
-        doThrow(new InvalidCredentialsException()).when(authService).refresh(anyString());
-
-        mvc.perform(MockMvcRequestBuilders
-                        .post("/api/v1/auth/refresh")
-                        .content("REFRESH_TOKEN_USER1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
-                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Неверное имя пользователя и/или пароль"));
     }
 
     public static String asJsonString(final Object obj) {

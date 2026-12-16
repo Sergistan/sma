@@ -1,12 +1,13 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.kafkaproducerforsma.dto.ChatDto;
-import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.dto.UpdateMessageDto;
-import com.utochkin.kafkaproducerforsma.dto.request.MessageDeleteIdRequest;
-import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
+import com.utochkin.kafkaproducerforsma.dto.request.DeleteMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.SendMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.UpdateMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.DeleteMessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UpdateMessageResponse;
+import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.MessageNotFoundException;
-import com.utochkin.kafkaproducerforsma.mappers.ChatMapper;
 import com.utochkin.kafkaproducerforsma.mappers.MessageMapper;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.Message;
@@ -14,8 +15,8 @@ import com.utochkin.kafkaproducerforsma.models.User;
 import com.utochkin.kafkaproducerforsma.repository.ChatRepository;
 import com.utochkin.kafkaproducerforsma.repository.MessageRepository;
 import com.utochkin.kafkaproducerforsma.services.impl.MessageServiceImpl;
-import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
+import com.utochkin.kafkaproducerforsma.utils.ChatFixtures;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,8 +30,9 @@ import java.util.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Покрывает правила чата: проверка участия в чате (иначе BadInputDataException)
- * и владение сообщением — удалять/редактировать может только автор.
+ * Покрывает правила чата: проверка участия в чате (иначе ForbiddenException,
+ * как в ChatServiceImpl) и владение сообщением — удалять/редактировать
+ * может только автор.
  */
 @ExtendWith(MockitoExtension.class)
 class MessageServiceImplTest {
@@ -42,11 +44,7 @@ class MessageServiceImplTest {
     @Mock
     private UserService userService;
     @Mock
-    private ChatService chatService;
-    @Mock
     private MessageMapper messageMapper;
-    @Mock
-    private ChatMapper chatMapper;
     @Mock
     private ChatRepository chatRepository;
 
@@ -56,16 +54,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -73,15 +67,17 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
-
-        MessageDto messageDto = MessageDto.builder()
-                .chatId(1L)
+        SendMessageRequest sendMessageRequest = SendMessageRequest.builder()
                 .text("Text")
+                .build();
+
+        MessageResponse messageResponse = MessageResponse.builder()
+                .id(1L)
+                .chatId(1L)
+                .text(sendMessageRequest.getText())
                 .senderName("Sergey")
                 .sentAt(LocalDateTime.now())
                 .build();
@@ -89,52 +85,44 @@ class MessageServiceImplTest {
         Message message = Message.builder()
                 .id(1L)
                 .chat(chat)
-                .sentAt(messageDto.getSentAt())
-                .text(messageDto.getText())
+                .sentAt(messageResponse.getSentAt())
+                .text(sendMessageRequest.getText())
                 .sender(user1)
                 .build();
 
         user1.addFriend(user2);
         user2.addFriend(user1);
-        user1.setMessages(List.of(message));
-        chat.setMessages(List.of(message));
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
-
-        Assertions.assertTrue(chatDto.getUsers().contains(user1));
-
-        when(chatMapper.toChat(chatDto)).thenReturn(chat);
-        when(messageMapper.toMessage(messageDto, user1, chat)).thenReturn(message);
-
         when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
+
+        Assertions.assertTrue(chat.getActiveMemberIds().contains(user1.getId()));
+
+        when(messageMapper.toMessage(sendMessageRequest, user1, chat)).thenReturn(message);
 
         when(messageRepository.getLastMessageFromChat(chat.getId())).thenReturn("Last msg");
         chat.setLastMessage("Last msg");
 
-        when(messageMapper.toMessageDto(message)).thenReturn(messageDto);
+        when(messageMapper.toResponse(message)).thenReturn(messageResponse);
 
-        Assertions.assertEquals(messageDto, messageService.addMessage(1L, messageDto, "Sergey"));
+        Assertions.assertEquals(messageResponse, messageService.addMessage(1L, sendMessageRequest, "Sergey"));
         verify(messageRepository, times(1)).save(message);
-        verify(chatRepository, times(1)).save(chat);
+        // Чат managed: lastMessage закоммитит dirty checking, явного save нет.
+        verify(chatRepository, never()).save(any(Chat.class));
     }
 
-    // Не-участник чата не может писать в него (BadInputDataException).
+    // Не-участник чата не может писать в него (ForbiddenException, как в ChatServiceImpl).
     @Test
-    void addMessageBadInputDataException() {
+    void addMessageNotMemberForbidden() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -142,25 +130,20 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user2))
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), null, user2.getId(), Set.of(user2));
-
-        MessageDto messageDto = MessageDto.builder()
-                .chatId(1L)
+        SendMessageRequest sendMessageRequest = SendMessageRequest.builder()
                 .text("Text")
-                .senderName("Sergey")
-                .sentAt(LocalDateTime.now())
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
 
-        Assertions.assertFalse(chatDto.getUsers().contains(user1));
+        Assertions.assertFalse(chat.getActiveMemberIds().contains(user1.getId()));
 
-        Assertions.assertThrows(BadInputDataException.class, () -> messageService.addMessage(1L, messageDto, "Sergey"));
+        Assertions.assertThrows(ForbiddenException.class,
+                () -> messageService.addMessage(1L, sendMessageRequest, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
         verify(chatRepository, never()).save(any(Chat.class));
     }
@@ -171,16 +154,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -188,11 +167,8 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
-
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
 
         Message message = Message.builder()
                 .id(1L)
@@ -202,21 +178,20 @@ class MessageServiceImplTest {
                 .sender(user1)
                 .build();
 
-        MessageDeleteIdRequest messageDeleteIdRequest = MessageDeleteIdRequest.builder()
-                .idChat(1L)
-                .idMessage(1L)
+        DeleteMessageRequest deleteMessageRequest = DeleteMessageRequest.builder()
+                .messageId(1L)
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
-        when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
         when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
+        when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
         when(messageRepository.getLastMessageFromChat(1L)).thenReturn("Last msg");
 
-        Assertions.assertEquals(new MessageDeleteIdRequest(1L, 1L, true),
-                messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
+        Assertions.assertEquals(new DeleteMessageResponse(1L, 1L, true),
+                messageService.deleteMessage(1L, deleteMessageRequest, "Sergey"));
         verify(messageRepository, times(1)).delete(message);
-        verify(chatRepository, times(1)).save(chat);
+        // Чат managed: lastMessage закоммитит dirty checking, явного save нет.
+        verify(chatRepository, never()).save(any(Chat.class));
     }
 
     // Чужое сообщение удалить нельзя, даже будучи участником чата.
@@ -225,16 +200,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -242,11 +213,8 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
-
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
 
         Message message = Message.builder()
                 .id(1L)
@@ -256,17 +224,16 @@ class MessageServiceImplTest {
                 .sender(user2)
                 .build();
 
-        MessageDeleteIdRequest messageDeleteIdRequest = MessageDeleteIdRequest.builder()
-                .idChat(1L)
-                .idMessage(1L)
+        DeleteMessageRequest deleteMessageRequest = DeleteMessageRequest.builder()
+                .messageId(1L)
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
         when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
 
-        Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
+        Assertions.assertThrows(ForbiddenException.class,
+                () -> messageService.deleteMessage(1L, deleteMessageRequest, "Sergey"));
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
@@ -276,16 +243,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -293,23 +256,19 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
 
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
-
-        MessageDeleteIdRequest messageDeleteIdRequest = MessageDeleteIdRequest.builder()
-                .idChat(1L)
-                .idMessage(1L)
+        DeleteMessageRequest deleteMessageRequest = DeleteMessageRequest.builder()
+                .messageId(1L)
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
         when(messageRepository.findById(1L)).thenReturn(Optional.empty());
 
         Assertions.assertThrows(MessageNotFoundException.class,
-                () -> messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
+                () -> messageService.deleteMessage(1L, deleteMessageRequest, "Sergey"));
         verify(messageRepository, never()).delete(any(Message.class));
     }
 
@@ -319,16 +278,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -336,11 +291,8 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
-
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
 
         Message message = Message.builder()
                 .id(1L)
@@ -350,42 +302,49 @@ class MessageServiceImplTest {
                 .sender(user1)
                 .build();
 
-        UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, chat.getId(), "Updated text", user1.getName(), false);
+        UpdateMessageRequest updateMessageRequest = UpdateMessageRequest.builder()
+                .id(1L)
+                .updatedText("Updated text")
+                .build();
 
         Message updateMessage = Message.builder()
                 .id(1L)
                 .chat(chat)
                 .sentAt(LocalDateTime.now())
-                .text(updateMessageDto.getUpdatedText())
+                .text(updateMessageRequest.getUpdatedText())
                 .sender(user1)
+                .build();
+
+        // Маппер признак updated не выставляет — это делает сервис.
+        UpdateMessageResponse updateMessageResponse = UpdateMessageResponse.builder()
+                .id(1L)
+                .chatId(chat.getId())
+                .updatedText(updateMessageRequest.getUpdatedText())
+                .senderName(user1.getName())
+                .updated(false)
                 .build();
 
         user1.addFriend(user2);
         user2.addFriend(user1);
-        user1.setMessages(List.of(message));
-        chat.setMessages(List.of(message));
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
 
-        Assertions.assertTrue(chatDto.getUsers().contains(user1));
+        Assertions.assertTrue(chat.getActiveMemberIds().contains(user1.getId()));
 
-        when(messageRepository.findById(updateMessageDto.getId())).thenReturn(Optional.of(message));
+        when(messageRepository.findById(updateMessageRequest.getId())).thenReturn(Optional.of(message));
 
-        when(messageMapper.update(message, updateMessageDto)).thenReturn(updateMessage);
-
-        when(chatRepository.findById(updateMessageDto.getChatId())).thenReturn(Optional.of(chat));
+        when(messageMapper.update(message, updateMessageRequest)).thenReturn(updateMessage);
 
         when(messageRepository.getLastMessageFromChat(chat.getId())).thenReturn("Last msg");
         chat.setLastMessage("Last msg");
 
-        when(messageMapper.toUpdateMessageDto(updateMessage)).thenReturn(updateMessageDto);
-        updateMessageDto.setUpdated(true);
-        updateMessageDto.setSenderName(updateMessageDto.getSenderName());
+        when(messageMapper.toUpdateResponse(updateMessage)).thenReturn(updateMessageResponse);
 
-        Assertions.assertEquals(new UpdateMessageDto(1L, chat.getId(), "Updated text", user1.getName(), true),
-                messageService.updateMessage(1L, updateMessageDto, "Sergey"));
-        verify(messageRepository, times(1)).save(updateMessage);
+        Assertions.assertEquals(new UpdateMessageResponse(1L, chat.getId(), "Updated text", user1.getName(), true),
+                messageService.updateMessage(1L, updateMessageRequest, "Sergey"));
+        // Managed-сущность: правку закоммитит dirty checking, явного save нет.
+        verify(messageRepository, never()).save(any(Message.class));
     }
 
     // Чужое сообщение редактировать нельзя, даже будучи участником чата.
@@ -394,16 +353,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -411,11 +366,8 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
-
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
 
         Message message = Message.builder()
                 .id(1L)
@@ -425,33 +377,32 @@ class MessageServiceImplTest {
                 .sender(user2)
                 .build();
 
-        UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, chat.getId(), "Updated text", user2.getName(), false);
+        UpdateMessageRequest updateMessageRequest = UpdateMessageRequest.builder()
+                .id(1L)
+                .updatedText("Updated text")
+                .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
         when(messageRepository.findById(1L)).thenReturn(Optional.of(message));
 
-        Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.updateMessage(1L, updateMessageDto, "Sergey"));
+        Assertions.assertThrows(ForbiddenException.class,
+                () -> messageService.updateMessage(1L, updateMessageRequest, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
     }
 
     // Не-участник чата не может редактировать сообщение (проверка доступа).
     @Test
-    void updateBadInputDataException() {
+    void updateMessageNotMemberForbidden() {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -459,11 +410,8 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user2))
                 .build();
-
-        ChatDto chatDto = new ChatDto(1L, chat.getCreatedAt(), chat.getLastMessage(), null, user2.getId(), Set.of(user2));
 
         Message message = Message.builder()
                 .id(1L)
@@ -473,15 +421,18 @@ class MessageServiceImplTest {
                 .sender(user2)
                 .build();
 
-        UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, chat.getId(), "Updated text", user2.getName(), false);
+        UpdateMessageRequest updateMessageRequest = UpdateMessageRequest.builder()
+                .id(1L)
+                .updatedText("Updated text")
+                .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat));
 
-        Assertions.assertFalse(chatDto.getUsers().contains(user1));
+        Assertions.assertFalse(chat.getActiveMemberIds().contains(user1.getId()));
 
-        Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.updateMessage(1L, updateMessageDto, "Sergey"));
+        Assertions.assertThrows(ForbiddenException.class,
+                () -> messageService.updateMessage(1L, updateMessageRequest, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
     }
 
@@ -494,16 +445,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -511,19 +458,15 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
 
         Chat chat2 = Chat.builder()
                 .id(2L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Old msg")
-                .users(Set.of(user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user2))
                 .build();
-
-        ChatDto chatDto1 = new ChatDto(1L, chat1.getCreatedAt(), chat1.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
 
         Message messageInChat2 = Message.builder()
                 .id(1L)
@@ -533,18 +476,18 @@ class MessageServiceImplTest {
                 .sender(user1)
                 .build();
 
-        // Тело фрейма «врёт»: idChat=2, хотя команда пришла в адрес чата 1.
-        MessageDeleteIdRequest messageDeleteIdRequest = MessageDeleteIdRequest.builder()
-                .idChat(2L)
-                .idMessage(1L)
+        // Тело фрейма несёт только id сообщения; чат берётся из пути (чат 1),
+        // а само сообщение лежит в чате 2.
+        DeleteMessageRequest deleteMessageRequest = DeleteMessageRequest.builder()
+                .messageId(1L)
                 .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto1);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat1));
         when(messageRepository.findById(1L)).thenReturn(Optional.of(messageInChat2));
 
-        Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.deleteMessage(1L, messageDeleteIdRequest, "Sergey"));
+        Assertions.assertThrows(ForbiddenException.class,
+                () -> messageService.deleteMessage(1L, deleteMessageRequest, "Sergey"));
         verify(messageRepository, never()).delete(any(Message.class));
         verify(chatRepository, never()).save(any(Chat.class));
     }
@@ -555,16 +498,12 @@ class MessageServiceImplTest {
         User user1 = User.builder()
                 .id(1L)
                 .name("Sergey")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
-                .messages(new ArrayList<>())
-                .chats(new HashSet<>())
                 .friends(new HashSet<>())
                 .build();
 
@@ -572,19 +511,15 @@ class MessageServiceImplTest {
                 .id(1L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Last msg")
-                .users(Set.of(user1, user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user1, user2))
                 .build();
 
         Chat chat2 = Chat.builder()
                 .id(2L)
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Old msg")
-                .users(Set.of(user2))
-                .messages(new ArrayList<>())
+                .participants(ChatFixtures.participants(user2))
                 .build();
-
-        ChatDto chatDto1 = new ChatDto(1L, chat1.getCreatedAt(), chat1.getLastMessage(), user1.getId(), user2.getId(), Set.of(user1, user2));
 
         Message messageInChat2 = Message.builder()
                 .id(1L)
@@ -594,17 +529,19 @@ class MessageServiceImplTest {
                 .sender(user1)
                 .build();
 
-        // Тело «врёт»: chatId=2 при команде в адрес чата 1.
-        UpdateMessageDto updateMessageDto = new UpdateMessageDto(1L, 2L, "Updated text", user1.getName(), false);
+        // Команда пришла в адрес чата 1, а сообщение лежит в чате 2.
+        UpdateMessageRequest updateMessageRequest = UpdateMessageRequest.builder()
+                .id(1L)
+                .updatedText("Updated text")
+                .build();
 
         when(userService.findByName("Sergey")).thenReturn(user1);
-        when(chatService.getChatByIdUnchecked(1L)).thenReturn(chatDto1);
+        when(chatRepository.findById(1L)).thenReturn(Optional.of(chat1));
         when(messageRepository.findById(1L)).thenReturn(Optional.of(messageInChat2));
 
-        Assertions.assertThrows(BadInputDataException.class,
-                () -> messageService.updateMessage(1L, updateMessageDto, "Sergey"));
+        Assertions.assertThrows(ForbiddenException.class,
+                () -> messageService.updateMessage(1L, updateMessageRequest, "Sergey"));
         verify(messageRepository, never()).save(any(Message.class));
         verify(chatRepository, never()).save(any(Chat.class));
     }
-
 }

@@ -1,9 +1,12 @@
 package com.utochkin.kafkaproducerforsma.controllers;
 
 
-import com.utochkin.kafkaproducerforsma.dto.MessageDto;
-import com.utochkin.kafkaproducerforsma.dto.UpdateMessageDto;
-import com.utochkin.kafkaproducerforsma.dto.request.MessageDeleteIdRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.DeleteMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.SendMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.UpdateMessageRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.DeleteMessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UpdateMessageResponse;
 import com.utochkin.kafkaproducerforsma.services.interfaces.MessageService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -20,8 +23,9 @@ import java.security.Principal;
 /**
  * WebSocket (STOMP) эндпоинты чата.
  * Отправитель всегда берётся из аутентифицированного Principal (JWT),
- * а не из тела сообщения — подменить отправителя клиент не может.
- * Отказы (не участник чата, не автор сообщения) не «пропадают молча»:
+ * а чат — из адреса назначения фрейма, а не из тела сообщения: подменить
+ * ни отправителя, ни чат клиент не может.
+ * Отказы (ни участник чата, ни автор сообщения) не «пропадают молча»:
  * текст ошибки уходит отправителю в персональную очередь /user/queue/errors.
  */
 @Slf4j
@@ -41,11 +45,11 @@ public class MessageController {
 
     @MessageMapping("/chats/{chatId}/messages")
     public void addMessage(@DestinationVariable Long chatId,
-                           @Payload @Valid MessageDto messageDto,
+                           @Payload @Valid SendMessageRequest request,
                            Principal principal) {
         // principal.getName() — это subject JWT, то есть настоящее имя отправителя.
         try {
-            MessageDto saved = messageService.addMessage(chatId, messageDto, principal.getName());
+            MessageResponse saved = messageService.addMessage(chatId, request, principal.getName());
             messagingTemplate.convertAndSend("/chat/" + chatId, saved);
         } catch (Exception e) {
             sendErrorToUser(principal, e);
@@ -54,12 +58,12 @@ public class MessageController {
 
     @MessageMapping("/chats/{chatId}/messages/delete")
     public void deleteMessage(@DestinationVariable Long chatId,
-                              @Payload MessageDeleteIdRequest messageDeleteIdRequest,
+                              @Payload @Valid DeleteMessageRequest request,
                               Principal principal) {
         try {
             // chatId из пути — источник правды: телу фрейма доверять нельзя.
-            MessageDeleteIdRequest deleted =
-                    messageService.deleteMessage(chatId, messageDeleteIdRequest, principal.getName());
+            DeleteMessageResponse deleted =
+                    messageService.deleteMessage(chatId, request, principal.getName());
             messagingTemplate.convertAndSend("/chat/" + chatId, deleted);
         } catch (Exception e) {
             sendErrorToUser(principal, e);
@@ -68,12 +72,12 @@ public class MessageController {
 
     @MessageMapping("/chats/{chatId}/messages/update")
     public void updateMessage(@DestinationVariable Long chatId,
-                              @Payload @Valid UpdateMessageDto updateMessageDto,
+                              @Payload @Valid UpdateMessageRequest request,
                               Principal principal) {
         try {
             // chatId из пути — источник правды: телу фрейма доверять нельзя.
-            UpdateMessageDto updated =
-                    messageService.updateMessage(chatId, updateMessageDto, principal.getName());
+            UpdateMessageResponse updated =
+                    messageService.updateMessage(chatId, request, principal.getName());
             messagingTemplate.convertAndSend("/chat/" + chatId, updated);
         } catch (Exception e) {
             sendErrorToUser(principal, e);
@@ -83,7 +87,7 @@ public class MessageController {
     // Персональное уведомление об отказе: уходит только отправителю команды
     // (например, «Отправитель не состоит в этом чате»), остальные чат не видят.
     private void sendErrorToUser(Principal principal, Exception e) {
-        log.warn("Chat command from {} rejected: {}", principal.getName(), e.getMessage());
+        log.warn("Команда чата от {} отклонена: {}", principal.getName(), e.getMessage());
         messagingTemplate.convertAndSendToUser(principal.getName(), "/queue/errors",
                 "Отклонено: " + e.getMessage());
     }

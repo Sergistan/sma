@@ -1,14 +1,14 @@
 package com.utochkin.kafkaproducerforsma.services.interfaces;
 
 
-import com.utochkin.kafkaproducerforsma.dto.UserDto;
+import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
 import com.utochkin.kafkaproducerforsma.models.User;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 
 /**
- * Контракт сервиса пользователей: регистрация, дружба, подписки.
+ * Контракт сервиса пользователей: поиск, дружба, подписки.
  */
 public interface UserService {
 
@@ -18,9 +18,6 @@ public interface UserService {
     // Поиск пользователя по id; бросает 404, если не найден.
     User getById(Long userId);
 
-    // Регистрация нового пользователя (пароль хешируется внутри).
-    User createUser(UserDto userDto);
-
     // Отправка заявки «добавить в друзья» получателю: заявитель становится
     // его подписчиком.
     Long sendFriendRequest(Long recipientId);
@@ -28,7 +25,7 @@ public interface UserService {
     // Принятие заявки от отправителя: оба становятся друзьями.
     Long acceptFriendRequest(Long requesterId);
 
-    // Отклонение заявки от отправителя: отправитель остаётся подписчиком.
+    // Отклонение заявки: отправитель остаётся подписчиком.
     Long rejectFriendRequest(Long requesterId);
 
     // Отписка текущего пользователя от указанного.
@@ -38,14 +35,14 @@ public interface UserService {
     Long deleteFriend(Long friendId);
 
     // Все пользователи (только ADMIN), постранично.
-    List<UserDto> getAllUsers(Pageable pageable);
+    List<UserResponse> getAllUsers(Pageable pageable);
 
     // Id пользователя по имени.
     Long getUserIdByUsername(String username);
 
-    // Список друзей текущего пользователя.
-    List<UserDto> getFriendsOfCurrentUser();
+    // Список друзей текущего пользователя, постранично.
+    List<UserResponse> getFriendsOfCurrentUser(Pageable pageable);
 
-    // Список подписчиков текущего пользователя.
-    List<UserDto> getFollowersOfCurrentUser();
+    // Список подписчиков текущего пользователя, постранично.
+    List<UserResponse> getFollowersOfCurrentUser(Pageable pageable);
 }
