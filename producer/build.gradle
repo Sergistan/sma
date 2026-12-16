@@ -58,6 +58,12 @@ dependencies {
     testImplementation 'org.testcontainers:postgresql'
 }
 
+tasks.named('bootJar') {
+    // Стабильное имя артефакта: Dockerfile копирует app.jar, поэтому смена
+    // version проекта (0.0.1-SNAPSHOT -> 0.0.2-SNAPSHOT) не ломает COPY.
+    archiveFileName = 'app.jar'
+}
+
 tasks.named('test') {
     useJUnitPlatform()
 }

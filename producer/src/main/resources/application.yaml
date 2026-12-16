@@ -4,13 +4,21 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.LongSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # acks=all + идемпотентность: брокер не примет дубль при ретрае
+      # ВНУТРИ одной сессии продюсера. Это НЕ идемпотентность приложения:
+      # релей outbox работает в режиме at-least-once и после падения между
+      # send и пометкой sentAt отправит событие повторно уже в новой сессии.
+      # Дубли гасит consumer — дедуп по eventId в processed_messages.
+      acks: all
+      properties:
+        enable.idempotence: true
   servlet:
     multipart:
       max-file-size: 10MB
   cache:
     type: redis
     redis:
-      time-to-live: 3600000
+      time-to-live: 1h
   data:
     redis:
       host: ${REDIS_HOST}
@@ -19,17 +27,23 @@ spring:
   security:
       jwt:
         secret: ${JWT_SECRET}
-        access: 6
-        refresh: 30
+        access: 30m
+        refresh: 30d
   config:
-    import: optional:file:.env[.properties]
+    # ./.env — запуск jar из корня репозитория; ../.env — запуск из IDE
+    # (рабочая директория = папка модуля). Отсутствующие optional-файлы
+    # тихо пропускаются; в Docker переменные приходит из compose.
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   datasource:
     url: jdbc:postgresql://localhost:5432/${POSTGRES_DB_NAME}
     username: ${POSTGRES_USERNAME}
     password: ${POSTGRES_PASSWORD}
   jpa:
     hibernate:
-      ddl-auto: none
+      # Схему ведёт только Liquibase; validate на старте сверяет entity
+      # с миграциями и падает сразу при расхождении (fail-fast), а не
+      # SQL-ошибкой в рантайме. Схему при этом не трогает.
+      ddl-auto: validate
     # open-in-view: false — сессия Hibernate не тянется в слой веб-рендера:
     # все ленивые ассоциации читаются внутри @Transactional-сервисов, а DTO
     # на контроллер отдают уже собранными (Spring сам предупреждает об OV).

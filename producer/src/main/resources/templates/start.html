@@ -37,13 +37,16 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
 <script>
     let stompClient = null;
-    let el = null;
     let accessToken = null;
     let currentUser = null;
 
     function login() {
         const login = document.getElementById('login').value;
         const password = document.getElementById('password').value;
+        if (login.trim() === "" || password === "") {
+            alert('Введите логин и пароль.');
+            return;
+        }
         const status = document.getElementById('authStatus');
         status.style.color = 'gray';
         status.textContent = 'Выполняется вход...';
@@ -75,12 +78,12 @@
     }
 
     function connect() {
-        if (accessToken === null) {
+        if (!accessToken) {
             alert('Сначала войдите (Login).');
             return;
         }
         const chatId = document.getElementById('chat_id').value;
-        if (chatId === "") {
+        if (chatId.trim() === "") {
             alert('Введите ChatId.');
             return;
         }
@@ -103,6 +106,9 @@
     }
 
     function disconnect() {
+        if (!stompClient) {
+            return;
+        }
         stompClient.disconnect();
         setConnected(false);
         console.log("Disconnected");
@@ -123,60 +129,95 @@
     }
 
     function sendMessage() {
-        const message = document.getElementById('message').value;
-        const chatId = document.getElementById('chat_id').value;
-        if (message === "") {
-            console.log("Message not be null");
-        } else {
-            stompClient.send("/app/chats/" + chatId + "/messages", {}, JSON.stringify({'chatId': chatId, 'text': message}));
+        if (!accessToken) {
+            alert('Сначала войдите (Login).');
+            return;
         }
+        const chatId = document.getElementById('chat_id').value;
+        if (chatId.trim() === "") {
+            alert('Введите ChatId.');
+            return;
+        }
+        const message = document.getElementById('message').value;
+        if (message.trim() === "") {
+            alert('Введите текст сообщения.');
+            return;
+        }
+        stompClient.send("/app/chats/" + chatId + "/messages", {}, JSON.stringify({'text': message}));
         document.getElementById('message').value = "";
     }
 
     function deleteMessage() {
-        const deleteMessageId = document.getElementById('deleteMessageId').value;
+        if (!accessToken) {
+            alert('Сначала войдите (Login).');
+            return;
+        }
         const chatId = document.getElementById('chat_id').value;
-        let elementById = document.getElementById("chatResponse");
-        const response = elementById.getElementsByTagName("p");
-        for (el of response) {
-            let arr = Array.of(el);
-            if (arr.find((element) => element.innerHTML.includes(" (ID message: " + deleteMessageId + "): "))) {
+        if (chatId.trim() === "") {
+            alert('Введите ChatId.');
+            return;
+        }
+        const deleteMessageId = document.getElementById('deleteMessageId').value;
+        if (deleteMessageId.trim() === "") {
+            alert('Введите ID сообщения для удаления.');
+            return;
+        }
+        const response = Array.from(document.getElementById("chatResponse").getElementsByTagName("p"));
+        let found = false;
+        for (const el of response) {
+            if (el.textContent.includes(" (ID message: " + deleteMessageId + "): ")) {
+                found = true;
                 el.remove();
-                stompClient.send("/app/chats/" + chatId + "/messages/delete", {}, JSON.stringify({
-                    'idMessage': deleteMessageId,
-                    'idChat' : chatId
-                }));
             }
         }
+        if (!found) {
+            alert('Сообщение с ID ' + deleteMessageId + ' не найдено.');
+            return;
+        }
+        stompClient.send("/app/chats/" + chatId + "/messages/delete", {}, JSON.stringify({
+            'messageId': deleteMessageId
+        }));
         document.getElementById('deleteMessageId').value = "";
     }
 
     function updateMessage() {
-        if (currentUser === null) {
+        if (!accessToken) {
             alert('Сначала войдите (Login).');
             return;
         }
-        const updateMessageId = document.getElementById('updateMessageId').value;
-        const elementById = document.getElementById("chatResponse");
-        const response = elementById.getElementsByTagName("p");
         const chatId = document.getElementById('chat_id').value;
-
-        for (el of response) {
-            let arr = Array.of(el);
-            if (arr.find((element) => !element.innerHTML.includes(" (ID message: " + updateMessageId + "): "))) {
-                console.log("ID incorrect");
-            }
-            if ((arr.find((element) => element.innerHTML.includes(" (ID message: " + updateMessageId + "): "))) && (arr.find((element) => element.innerHTML.includes(currentUser)))) {
-                const updateMessage = document.getElementById('update_message').value;
+        if (chatId.trim() === "") {
+            alert('Введите ChatId.');
+            return;
+        }
+        const updateMessageId = document.getElementById('updateMessageId').value;
+        if (updateMessageId.trim() === "") {
+            alert('Введите ID сообщения для обновления.');
+            return;
+        }
+        const updateMessage = document.getElementById('update_message').value;
+        if (updateMessage.trim() === "") {
+            alert('Введите новый текст сообщения.');
+            return;
+        }
+        const response = Array.from(document.getElementById("chatResponse").getElementsByTagName("p"));
+        let found = false;
+        for (const el of response) {
+            if (el.textContent.includes(" (ID message: " + updateMessageId + "): ") && el.textContent.includes(currentUser)) {
+                found = true;
                 const currentDate = new Date();
                 const formattedDate = formatDate(currentDate, "YYYY-MM-DD hh:mm");
-                el.innerHTML = " (ID message: " + updateMessageId + "): " + currentUser + " (" + formattedDate + "): " + updateMessage;
+                el.textContent = " (ID message: " + updateMessageId + "): " + currentUser + " (" + formattedDate + "): " + updateMessage;
                 stompClient.send("/app/chats/" + chatId + "/messages/update", {}, JSON.stringify({
                     'id': updateMessageId,
-                    'updatedText': updateMessage,
-                    'chatId' : chatId
+                    'updatedText': updateMessage
                 }));
+                break;
             }
+        }
+        if (!found) {
+            alert('Сообщение с ID ' + updateMessageId + ' не найдено или не принадлежит вам.');
+            return;
         }
         document.getElementById('updateMessageId').value = "";
         document.getElementById('update_message').value = "";
@@ -199,25 +240,23 @@
 
     function chatOutput(jsonMsg) {
         const elementById = document.getElementById('chatResponse');
-        const response = elementById.getElementsByTagName('p');
-        const p = document.createElement('p');
+        const response = Array.from(elementById.getElementsByTagName('p'));
 
         const currentDate = new Date();
         const formattedDate = formatDate(currentDate, "YYYY-MM-DD hh:mm");
         if (jsonMsg.text != null) {
-            p.innerHTML = " (ID message: " + jsonMsg.id + "): " + jsonMsg.senderName + " (" + formattedDate + "): " + jsonMsg.text;
+            const p = document.createElement('p');
+            p.textContent = " (ID message: " + jsonMsg.id + "): " + jsonMsg.senderName + " (" + formattedDate + "): " + jsonMsg.text;
             elementById.appendChild(p);
         }
-        for (el of response) {
-            let arr = Array.of(el);
-            if ((arr.find((element) => element.innerHTML.includes(" (ID message: " + jsonMsg.id + "): "))) && jsonMsg.isUpdated === true) {
-                el.innerHTML = " (ID message: " + jsonMsg.id + "): " + jsonMsg.senderName + " (" + formattedDate + "): " + jsonMsg.updatedText;
+        for (const el of response) {
+            if (jsonMsg.isUpdated === true && el.textContent.includes(" (ID message: " + jsonMsg.id + "): ")) {
+                el.textContent = " (ID message: " + jsonMsg.id + "): " + jsonMsg.senderName + " (" + formattedDate + "): " + jsonMsg.updatedText;
             }
-            if ((arr.find((element) => element.innerHTML.includes(" (ID message: " + jsonMsg.idMessage + "): "))) && jsonMsg.isDeleted === true) {
+            if (jsonMsg.isDeleted === true && el.textContent.includes(" (ID message: " + jsonMsg.messageId + "): ")) {
                 el.remove();
             }
         }
-
     }
 
     document.getElementById("button_login").addEventListener("click", login);

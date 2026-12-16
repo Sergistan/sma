@@ -80,6 +80,11 @@ services:
   db:
     image: postgres:15.1-alpine
     container_name: postgres
+    # Инфраструктура (db/redis/rustfs/zookeeper/kafka) — unless-stopped:
+    # переживает рестарт Docker/хоста, но уважает ручной stop. Приложения и
+    # dev-UI (pgadmin, kafdrop) — "no": их падения должны быть видны сразу,
+    # а не маскироваться автоперезапуском.
+    restart: unless-stopped
     networks:
       - app-network
     environment:
@@ -115,7 +120,7 @@ services:
   redis:
     image: redis:7.2-alpine
     hostname: redis
-    restart: always
+    restart: unless-stopped
     container_name: redis
     networks:
       - app-network
@@ -134,11 +139,11 @@ services:
       retries: 5
 
   rustfs:
-    # RustFS — S3-совместимое хранилище (Rust, Apache 2.0, активно
-    # развивается). S3-API на :9000 (producer ходит через S3-клиент),
-    # веб-консоль на :9001.
+    # RustFS — S3-совместимое хранилище.
+    #S3-API на 9000 (producer ходит через S3-клиент), веб-консоль на 9001.
     image: rustfs/rustfs:1.0.5
     container_name: rustfs
+    restart: unless-stopped
     networks:
       - app-network
     environment:
@@ -152,7 +157,7 @@ services:
     command: /data
     ports:
       - '9000:9000'
-      # Веб-консоль RustFS: внутри :9001, снаружи 9090, т.к. 9001 на хосте
+      # Веб-консоль RustFS: внутри 9001, снаружи 9090, т.к. 9001 на хосте
       # занят kafdrop. Логин/пароль — RUSTFS_ACCESS_KEY/RUSTFS_SECRET_KEY из .env.
       - '9090:9001'
     volumes:
@@ -167,7 +172,7 @@ services:
   zookeeper:
     image: zookeeper:3.7.2
     container_name: zookeeper
-    restart: "no"
+    restart: unless-stopped
     networks:
       - app-network
     environment:
@@ -180,7 +185,7 @@ services:
   kafka:
     image: obsidiandynamics/kafka
     container_name: kafka
-    restart: "no"
+    restart: unless-stopped
     networks:
       - app-network
     ports:
