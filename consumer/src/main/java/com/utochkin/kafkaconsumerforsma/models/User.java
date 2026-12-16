@@ -5,13 +5,14 @@ import lombok.*;
 
 import java.io.Serializable;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /**
  * Пользователь (копия модели producer для локальной БД consumer'а).
- * Связи: друзья/подписчики/заявки в друзья (ManyToMany через таблицы
- * friends/followers/friend_requests) и чаты.
+ * Хранит только связи, по которым ходит логика рассылок:
+ * друзья/подписчики/заявки в друзья (ManyToMany через таблицы
+ * friends/followers/friend_requests). Обратные навигационные коллекции
+ * (posts/messages/chats) не заведены — синхронно с producer.
  */
 @NoArgsConstructor
 @AllArgsConstructor
@@ -28,18 +29,19 @@ public class User implements Serializable {
     private Long id;
 
     // Уникальное имя для логина.
-    @Column(name = "name")
+    @Column(name = "name", nullable = false, unique = true, length = 255)
     private String name;
 
     // BCrypt-хеш пароля: открытый пароль в БД не хранится.
-    @Column(name = "password")
+    @Column(name = "password", nullable = false, length = 255)
     private String password;
 
-    @Column(name = "email")
+    @Column(name = "email", nullable = false, unique = true, length = 255)
     private String email;
 
     // Роль для авторизации; хранится строкой, чтобы enum можно было переименовать.
     @Enumerated(value = EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 256)
     private Role role;
 
     // Друзья — симметричная связь ManyToMany через таблицу friends.
@@ -72,15 +74,5 @@ public class User implements Serializable {
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
     private Set<User> friendRequests = new HashSet<>();
-
-    // Чаты пользователя (обратная сторона связи Chat.users).
-    @ManyToMany
-    @ToString.Exclude
-    @EqualsAndHashCode.Exclude
-    private Set<Chat> chats;
-
-    // Отправленные сообщения (обратная сторона связи Message.sender).
-    @OneToMany(mappedBy = "sender", cascade = CascadeType.ALL)
-    private List<Message> messages;
 
 }

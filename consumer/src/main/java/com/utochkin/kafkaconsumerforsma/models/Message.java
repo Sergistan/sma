@@ -29,7 +29,7 @@ public class Message implements Serializable {
     private Long id;
 
     // Текст сообщения.
-    @Column(name = "text")
+    @Column(name = "text", nullable = false, length = 255)
     private String text;
 
     // Время отправки (не меняется после создания).

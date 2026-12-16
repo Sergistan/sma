@@ -1,4 +1,4 @@
--- need this for gen_random_uuid() in changelog work properly
+-- это нужно для правильной работы gen_random_uuid() в журнале изменений
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 create table if not exists users
 (
@@ -14,18 +14,41 @@ insert into users (id, name, password, email, role)
 VALUES (2, 'Ilya', '$2a$12$5lWa/FKZ925t3p.QDvj/oeo38ot7Lna9vhhiCYCOBv8YV0h2uN/5q', 'dzaga73i98@gmail.com', 'ROLE_USER'); /* password 222 */
 create table if not exists followers
 (
-    user_id     int references users (id),
-    follower_id int references users (id),
+    user_id     bigint references users (id),
+    follower_id bigint references users (id),
     primary key (user_id, follower_id)
 );
 -- Ilya подписан на Sergey: рассылка письма в интеграционном тесте
 -- доходит до адресата.
 insert into followers (user_id, follower_id) VALUES (1, 2);
+-- Join-таблицы из User.friends / User.friendRequests (users_chats — ниже,
+-- после chats). В ddl-auto: validate Hibernate сверяет их с entity:
+-- финальный вид повторяет схему после liquibase-миграций producer'а
+-- (alter_join_tables привёл int-колонки к bigint под bigint PK users).
+create table if not exists friends
+(
+    user_id   bigint references users (id),
+    friend_id bigint references users (id),
+    primary key (user_id, friend_id)
+);
+create table if not exists friend_requests
+(
+    user_id          bigint references users (id),
+    friend_request_id bigint references users (id),
+    primary key (user_id, friend_request_id)
+);
 create table if not exists chats
 (
     id           bigserial primary key,
     created_at   timestamp,
     last_message varchar(255) not null
+);
+-- Join-таблица связи Chat.users (FK на chats создаётся после chats).
+create table if not exists users_chats
+(
+    chats_id bigint references chats (id),
+    user_id  bigint references users (id),
+    primary key (chats_id, user_id)
 );
 create table if not exists messages
 (

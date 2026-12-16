@@ -1,101 +1,94 @@
 package com.utochkin.kafkaconsumerforsma.services.impl;
 
-
-import com.utochkin.common.dto.PostDto;
-import com.utochkin.kafkaconsumerforsma.exceptions.UserNotFoundException;
-import com.utochkin.kafkaconsumerforsma.models.ProcessedMessage;
-import com.utochkin.kafkaconsumerforsma.models.User;
+import com.utochkin.common.dto.PostCreatedEvent;
 import com.utochkin.kafkaconsumerforsma.repositories.ProcessedMessageRepository;
 import com.utochkin.kafkaconsumerforsma.repositories.UserRepository;
 import com.utochkin.kafkaconsumerforsma.services.interfaces.PostService;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Set;
+import java.util.Optional;
 
 /**
  * Сервис уведомлений consumer'а: рассылает письма подписчикам автора о
- * новом посте. Идемпотентен по eventId из outbox (см. tryMarkProcessed).
+ * новом посте. Идемпотентен по eventId из outbox — см. insertIgnore
+ * в ProcessedMessageRepository.
  */
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class PostServiceImpl implements PostService {
-
-    @Value("${spring.mail.username}")
-    private String from;
 
     private final UserRepository userRepository;
     private final ProcessedMessageRepository processedMessageRepository;
     private final JavaMailSender javaMailSender;
+    private final TransactionTemplate transactionTemplate;
+    private final String from;
+
+    public PostServiceImpl(UserRepository userRepository,
+                           ProcessedMessageRepository processedMessageRepository,
+                           JavaMailSender javaMailSender,
+                           TransactionTemplate transactionTemplate,
+                           @Value("${spring.mail.username}") String from) {
+        this.userRepository = userRepository;
+        this.processedMessageRepository = processedMessageRepository;
+        this.javaMailSender = javaMailSender;
+        this.transactionTemplate = transactionTemplate;
+        this.from = from;
+    }
 
     /**
      * Рассылает уведомление о новом посте подписчикам автора.
      * Идемпотентно: повторная доставка того же события (Kafka at-least-once —
-     * ребаланс, ретрай релея) распознаётся по eventId и пропускается.
+     * ребаланс группы, ретрай релея) распознаётся по eventId и пропускается.
      * Каждый адресат изолирован: сбой доставки на один email логируется
      * и пропускается, остальные подписчики всё равно получают письмо.
+     *
+     * Транзакция закрывает только пометку дедупа и выборку адресатов —
+     * SMTP-отправка идёт после её завершения и не держит соединение БД
+     * на время рассылки. Сбой выборки откатывает маркер вместе с
+     * транзакцией: Kafka-ретрай повторит событие с нуля.
      */
     @Override
-    @Transactional
-    public void notifySubscribersAboutPost(Long authorId, PostDto postDto) {
+    public void notifySubscribersAboutPost(Long authorId, PostCreatedEvent event) {
         // Событие обязано иметь eventId (старый формат без eventId из
         // producer'а до outbox больше не поддерживается).
-        if (postDto.getEventId() == null) {
-            log.warn("Post event without eventId (old format) skipped, authorId = {}", authorId);
+        if (event.getEventId() == null) {
+            log.warn("Событие поста без eventId (старый формат) пропущено, authorId = {}", authorId);
             return;
         }
-        if (!tryMarkProcessed(postDto.getEventId())) {
-            log.info("Duplicate post notification skipped, eventId = {}", postDto.getEventId());
+        // Пометка дедупа + адресаты в одной короткой транзакции:
+        // дубль уже обработанного события вернёт Optional.empty().
+        Optional<List<String>> subscribers = transactionTemplate.execute(status -> {
+            if (processedMessageRepository.insertIgnore(event.getEventId()) == 0) {
+                return Optional.empty();
+            }
+            return Optional.of(userRepository.findFollowerEmails(authorId));
+        });
+        if (subscribers.isEmpty()) {
+            log.info("Дубликат уведомления о посте пропущен, eventId = {}", event.getEventId());
             return;
         }
-        log.info("New post notification for subscribers of user id = {}", authorId);
-
-        Set<User> followers = listFollowersOfUser(authorId);
-        if (followers.isEmpty()) {
-            log.info("User id = {} has no followers, notification skipped", authorId);
-            return;
-        }
-        List<String> emails = followers.stream()
-                .map(User::getEmail)
-                .filter(email -> email != null && !email.isBlank())
+        List<String> emails = subscribers.get().stream()
+                .map(email -> email == null ? "" : email.trim())
+                .filter(email -> !email.isEmpty())
                 .toList();
         if (emails.isEmpty()) {
-            log.info("Followers of user id = {} have no emails, notification skipped", authorId);
+            log.info("У пользователя id = {} нет подписчиков с email, уведомление пропущено", authorId);
             return;
         }
-        postEmailFollowersOfUser(emails, postDto);
+        log.info("Уведомление о новом посте для подписчиков пользователя id = {}, адресатов: {}", authorId, emails.size());
+        postEmailFollowersOfUser(emails, event);
     }
 
-    // Атомарная пометка «событие обработано»: маркер пишется в этой же
-    // транзакции, конкурентный дубль падает на PK и возвращает false.
-    // Если рассылка упала раньше коммита — маркер откатится и ретрай
-    // повторит письма; письма идут best-effort (SMTP вне транзакции).
-    private boolean tryMarkProcessed(String eventId) {
-        try {
-            processedMessageRepository.saveAndFlush(new ProcessedMessage(eventId, LocalDateTime.now()));
-            return true;
-        } catch (DataIntegrityViolationException e) {
-            return false;
-        }
-    }
-
-    @Transactional(readOnly = true)
-    public Set<User> listFollowersOfUser(Long userId) {
-        User user = userRepository.findById(userId).orElseThrow(UserNotFoundException::new);
-        return user.getFollowers();
-    }
-
-    public void postEmailFollowersOfUser(List<String> emails, PostDto postDto) {
+    // Рассылка best-effort: идёт после коммита маркера, SMTP — вне
+    // транзакции; сбой одного адресата логируется и не мешает остальным.
+    private void postEmailFollowersOfUser(List<String> emails, PostCreatedEvent event) {
         for (String email : emails) {
             try {
                 SimpleMailMessage mailMessage = new SimpleMailMessage();
@@ -103,25 +96,30 @@ public class PostServiceImpl implements PostService {
                 mailMessage.setTo(email);
                 // Тема письма строится из пользовательских данных: sanitize
                 // вырезает CR/LF, чтобы исключить header-injection.
-                mailMessage.setSubject("Заголовок: " + sanitize(postDto.getDescription()));
+                mailMessage.setSubject("Заголовок: " + sanitize(event.getDescription()));
                 mailMessage.setText("Новое сообщение по подписке. " +
-                        System.lineSeparator() + "Сообщение: " + postDto.getMessage() +
-                        System.lineSeparator() + "Ссылка на картинку: " + nullSafe(postDto.getImageLink())
+                        System.lineSeparator() + "Сообщение: " + event.getMessage() +
+                        System.lineSeparator() + "Ссылка на картинку: " + nullSafe(event.getImageLink())
                         + System.lineSeparator() + "Дата публикации: " +
-                        (postDto.getCreatedAt() != null
-                                ? postDto.getCreatedAt().toString().replace("T", " ")
+                        (event.getCreatedAt() != null
+                                ? event.getCreatedAt().toString().replace("T", " ")
                                 : "неизвестна"));
                 javaMailSender.send(mailMessage);
             } catch (MailException e) {
-                log.error("Failed to send notification to {}: {}", email, e.getMessage());
+                log.error("Не удалось отправить уведомление на {}: {}", email, e.getMessage());
             }
         }
     }
 
+    // CR/LF вырезаются из темы: она строится из пользовательских данных,
+    // перевод строки в заголовке письма — header-injection. Подряд идущие
+    // переводы строк схлопываются в ОДИН пробел, иначе «\r\n» дал бы в
+    // теме два пробела подряд.
     private String sanitize(String value) {
-        return value != null ? value.replaceAll("[\r\n]", " ") : "без описания";
+        return value != null ? value.replaceAll("[\\r\\n]+", " ") : "без описания";
     }
 
+    // Подстановка для null-полей события, чтобы текст письма не содержал «null».
     private String nullSafe(String value) {
         return value != null ? value : "нет картинки";
     }

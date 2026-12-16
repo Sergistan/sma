@@ -26,7 +26,7 @@ import java.time.LocalDateTime;
 @Table(name = "processed_messages")
 public class ProcessedMessage {
 
-    // eventId из PostDto — первичный ключ: вставка дубля падает на PK.
+    // eventId из PostCreatedEvent — первичный ключ: вставка дубля падает на PK.
     @Id
     @Column(name = "event_id", length = 64)
     private String eventId;
