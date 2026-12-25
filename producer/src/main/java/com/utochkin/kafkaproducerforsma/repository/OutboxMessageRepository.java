@@ -22,7 +22,7 @@ public interface OutboxMessageRepository extends JpaRepository<OutboxMessage, Lo
     List<OutboxMessage> lockPendingBatch(@Param("limit") int limit);
 
     // Чистка: отправленные записи старше недели больше не нужны.
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = "delete from outbox_messages where sent_at < now() - interval '7 days'", nativeQuery = true)
     int deleteSentOlderThanWeek();
 }

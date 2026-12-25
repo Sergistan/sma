@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /**
@@ -26,47 +27,27 @@ class ChatMapperTest {
 
     private final ChatMapper chatMapper = Mappers.getMapper(ChatMapper.class);
 
-    // Пары id участников. У User нет equals/hashCode, поэтому элементы HashSet
-    // попадают в корзины по identity-hashCode, а он меняется от запуска к
-    // запуску: порядок обхода одного и того же чата между прогонами разный.
-    // Поэтому проверка сортировки идёт сразу по нескольким парам — если
-    // маппер перестанет сортировать, тест поймает это практически всегда.
-    private static final List<List<Long>> PARTICIPANT_PAIRS = List.of(
-            List.of(3L, 7L),
-            List.of(10L, 20L),
-            List.of(100L, 2L),
-            List.of(55L, 8L),
-            List.of(9L, 64L),
-            List.of(1L, 33L),
-            List.of(77L, 5L),
-            List.of(12L, 90L),
-            List.of(41L, 26L),
-            List.of(18L, 6L)
-    );
-
-    // Идентификаторы участников в ответе отсортированы по id: состав
-    // участников хранится в Set, поэтому порядок обхода не гарантирован, а
-    // клиенту нужен стабильный порядок (иначе diff/сравнение ломается).
+    // Участники в ответе отсортированы по id: состав хранится в Set, поэтому
+    // порядок обхода не гарантирован, а клиенту нужен стабильный порядок
+    // (LinkedHashSet с неотсортированным составом даёт [3, 7], а не [7, 3]).
     @Test
     void toResponseSortsMemberIdsById() {
-        for (List<Long> pair : PARTICIPANT_PAIRS) {
-            User first = User.builder().id(pair.get(0)).name("User" + pair.get(0)).build();
-            User second = User.builder().id(pair.get(1)).name("User" + pair.get(1)).build();
-            Chat chat = Chat.builder()
-                    .id(5L)
-                    .build();
-            chat.addParticipant(first);
-            chat.addParticipant(second);
+        User first = User.builder().id(3L).name("Ilya").build();
+        User second = User.builder().id(7L).name("Sergey").build();
+        Chat chat = Chat.builder()
+                .id(5L)
+                .build();
+        chat.setParticipants(new LinkedHashSet<>());
+        chat.addParticipant(second);
+        chat.addParticipant(first);
 
-            ChatResponse response = chatMapper.toResponse(chat);
+        ChatResponse response = chatMapper.toResponse(chat);
 
-            Assertions.assertEquals(pair.stream().sorted().toList(), response.getMemberIds(),
-                    "memberIds должны быть отсортированы по id для пары " + pair);
-        }
+        Assertions.assertEquals(List.of(3L, 7L), response.getMemberIds());
     }
 
     // Ответ содержит все поля чата: id, дату создания, последнее сообщение
-    // и отсортированные id участников.
+    // и отсортированные id участников — потеря любого поля ломает экран чата.
     @Test
     void toResponseMapsChatFields() {
         User first = User.builder().id(3L).name("Ilya").build();
@@ -75,7 +56,7 @@ class ChatMapperTest {
         Chat chat = Chat.builder()
                 .id(5L)
                 .createdAt(createdAt)
-                .lastMessage("Last message")
+                .lastMessage("Последнее сообщение")
                 .build();
         chat.addParticipant(first);
         chat.addParticipant(second);
@@ -84,12 +65,12 @@ class ChatMapperTest {
 
         Assertions.assertEquals(5L, response.getId());
         Assertions.assertEquals(createdAt, response.getCreatedAt());
-        Assertions.assertEquals("Last message", response.getLastMessage());
+        Assertions.assertEquals("Последнее сообщение", response.getLastMessage());
         Assertions.assertEquals(List.of(3L, 7L), response.getMemberIds());
     }
 
-    // Чат с одним участником — штатная ситуация: остался только один, второй
-    // вышел (leaveChat). В ответе — список из одного id.
+    // Чат с одним участником — штатное состояние после leaveChat: вышедший
+    // в ответ не попадает, в списке остаётся ровно один id.
     @Test
     void toResponseMapsSingleMember() {
         User onlyMember = User.builder().id(7L).name("Sergey").build();
@@ -116,7 +97,8 @@ class ChatMapperTest {
         Assertions.assertTrue(response.getMemberIds().isEmpty());
     }
 
-    // Список чатов маппится в список ответов по одному в один.
+    // Список чатов маппится в список ответов по одному в один: количество и
+    // порядок сохраняются, иначе лента чатов теряет записи.
     @Test
     void toListResponseMapsEveryChat() {
         Chat first = Chat.builder().id(1L).build();
