@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -24,8 +25,9 @@ public interface ChatRepository extends JpaRepository<Chat, Long> {
     // Все чаты постранично, сразу с участниками (JOIN FETCH одним запросом):
     // ChatMapper читает участников каждого чата — без EntityGraph это N+1.
     @Override
+    @NonNull
     @EntityGraph(attributePaths = "participants.user")
-    Page<Chat> findAll(Pageable pageable);
+    Page<Chat> findAll(@NonNull Pageable pageable);
 
     // Участвует ли пользователь username в чате chatId с указанным
     // статусом — одним SQL-запросом (count > 0), без загрузки сущностей

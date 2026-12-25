@@ -1,8 +1,8 @@
 package com.utochkin.kafkaproducerforsma.repository;
 
 import com.utochkin.kafkaproducerforsma.models.Post;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,12 +23,12 @@ import java.util.List;
 
 /**
  * Интеграционные тесты репозитория постов на настоящем postgres.
- *
+ * <p>
  * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
  * схему Liquibase — тесты не зависят от содержимого локальной БД.
  * Идентификаторы не задаются вручную: IDENTITY присваивает их сразу при
  * persist, поэтому связанные сущности видны друг другу без ухищрений с merge.
- *
+ * <p>
  * Проверяется главная гарантия ленты: посты пользователя и посты его
  * подписок отдаются постранично в заданном порядке (ASC/DESC по created_at),
  * а общее количество элементов не зависит от размера страницы.
@@ -41,13 +41,8 @@ class PostRepositoryTest {
     private UserRepository userRepository;
     @Autowired
     private PostRepository postRepository;
-    PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private User user1;
-    private User user2;
-    private User user3;
-    private Post post0;
-    private Post post1;
-    private Post post2;
     private Post savePost0;
     private Post savePost1;
     private Post savePost2;
@@ -65,7 +60,9 @@ class PostRepositoryTest {
                 .followers(new HashSet<>())
                 .build();
 
-        user2 = User.builder()
+        // Локальные переменные: эти пользователи и посты нужны только
+        // внутри подготовки данных — наружу отдаются сохранённые посты.
+        User user2 = User.builder()
                 .name("IlyaRepo")
                 .password(passwordEncoder.encode("222"))
                 .email("ilya.repo@test.local")
@@ -73,7 +70,7 @@ class PostRepositoryTest {
                 .followers(new HashSet<>())
                 .build();
 
-        user3 = User.builder()
+        User user3 = User.builder()
                 .name("AlinaRepo")
                 .password(passwordEncoder.encode("333"))
                 .email("alina.repo@test.local")
@@ -83,7 +80,7 @@ class PostRepositoryTest {
 
         // Собственный пост user1: лента включает посты самого пользователя
         // вместе с постами его подписок.
-        post0 = Post.builder()
+        Post post0 = Post.builder()
                 .createdAt(LocalDateTime.now().plusSeconds(15))
                 .description("Description 0")
                 .message("Message 0")
@@ -91,7 +88,7 @@ class PostRepositoryTest {
                 .user(user1)
                 .build();
 
-        post1 = Post.builder()
+        Post post1 = Post.builder()
                 .createdAt(LocalDateTime.now())
                 .description("Description 1")
                 .message("Message 1")
@@ -99,7 +96,7 @@ class PostRepositoryTest {
                 .user(user2)
                 .build();
 
-        post2 = Post.builder()
+        Post post2 = Post.builder()
                 .createdAt(LocalDateTime.now().plusSeconds(30))
                 .description("Description 1")
                 .message("Message 2")
@@ -123,7 +120,7 @@ class PostRepositoryTest {
     // перемежается с постами подписок по времени создания.
     @Test
     void getLastPostsFollowersASC() {
-        Pageable paging = PageRequest.of(0, 3, Sort.by("created_at"));
+        Pageable paging = PageRequest.of(0, 3, Sort.by("createdAt"));
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
@@ -139,7 +136,7 @@ class PostRepositoryTest {
     // ждёт клиент.
     @Test
     void getLastPostsFollowersDESC() {
-        Pageable paging = PageRequest.of(0, 3, Sort.by("created_at").descending());
+        Pageable paging = PageRequest.of(0, 3, Sort.by("createdAt").descending());
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
@@ -154,7 +151,7 @@ class PostRepositoryTest {
     // профиле не должен зависеть от размера страницы.
     @Test
     void getLastPostsFollowersPageWhereThereAreNoPosts() {
-        Pageable paging = PageRequest.of(2, 2, Sort.by("created_at"));
+        Pageable paging = PageRequest.of(2, 2, Sort.by("createdAt"));
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
@@ -166,7 +163,7 @@ class PostRepositoryTest {
     // Пагинация: страница размером 1 содержит только первый пост.
     @Test
     void getLastPostsFollowersPageWhenPageSizeEquals1() {
-        Pageable paging = PageRequest.of(0, 1, Sort.by("created_at"));
+        Pageable paging = PageRequest.of(0, 1, Sort.by("createdAt"));
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user1.getId(), paging);
         List<Post> content = lastPostsFollowers.getContent();
@@ -198,7 +195,7 @@ class PostRepositoryTest {
         userRepository.save(user4);
         Post savePost3 = postRepository.save(post3);
 
-        Pageable paging = PageRequest.of(0, 3, Sort.by("created_at"));
+        Pageable paging = PageRequest.of(0, 3, Sort.by("createdAt"));
 
         Page<Post> lastPostsFollowers = postRepository.getLastPostsFollowers(user4.getId(), paging);
 

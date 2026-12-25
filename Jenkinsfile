@@ -1,6 +1,6 @@
 pipeline {
     agent any
-    tools { jdk 'Java21' }
+    tools { jdk 'Java17' }
     environment {
         DOCKERHUB_NAMESPACE = 'sergistan'
         // Все образы проекта живут в одном репозитории Docker Hub,

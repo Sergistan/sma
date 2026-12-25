@@ -2,8 +2,8 @@ package com.utochkin.kafkaproducerforsma.repository;
 
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.Message;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,12 +21,12 @@ import java.util.*;
 
 /**
  * Интеграционные тесты репозитория сообщений на настоящем postgres.
- *
+ * <p>
  * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
  * схему Liquibase — тесты не зависят от содержимого локальной БД.
  * Идентификаторы не задаются вручную: IDENTITY присваивает их сразу при
  * persist, поэтому связанные сущности видны друг другу без ухищрений с merge.
- *
+ * <p>
  * Проверяются гарантии выборки: последнее сообщение чата — самое свежее по id,
  * история отдаётся постранично в порядке отправки, а native-запрос видит
  * pending-изменения (авто-флаш Hibernate).
@@ -41,7 +41,7 @@ class MessageRepositoryTest {
     private UserRepository userRepository;
     @Autowired
     private ChatRepository chatRepository;
-    PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private User user1;
     private User user2;
     private Chat chatWithLastMessage;

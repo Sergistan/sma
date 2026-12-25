@@ -59,12 +59,19 @@ services:
     container_name: KafkaConsumer-for-SMA
     networks:
       - app-network
+    # Порядок запуска важен: схему БД создаёт Liquibase producer'а, а
+    # consumer со своей стороны проверяет её (spring.jpa.hibernate.ddl-auto
+    # = validate) и падает при расхождении. Поэтому consumer стартует после
+    # того, как producer поднялся и прошёл HEALTHCHECK, — иначе consumer
+    # поднялся бы раньше миграций.
+    # Redis consumer'у не нужен (кэш постов — только в producer'е), поэтому
+    # в зависимостях его нет.
     depends_on:
       db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
       kafka:
+        condition: service_healthy
+      producer_app:
         condition: service_healthy
     env_file:
       - .env

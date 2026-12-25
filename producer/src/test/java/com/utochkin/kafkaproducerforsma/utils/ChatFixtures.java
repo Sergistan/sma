@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.utils;
 
 import com.utochkin.kafkaproducerforsma.models.ChatParticipant;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
  * В юнит-тестах Hibernate нет, поэтому ссылка на сам чат в строке участия
  * не нужна — в интеграционных тестах чат собирается через
  * Chat.addParticipant, чтобы в базу ушли корректные внешние ключи.
- *
+ * <p>
  * Гарантия класса: все тесты получают одинаковый набор ACTIVE-участников,
  * собранный в одном месте, без расхождений между наборами данных.
  */

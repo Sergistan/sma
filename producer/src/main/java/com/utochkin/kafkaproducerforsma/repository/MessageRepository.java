@@ -10,6 +10,9 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /** Репозиторий сообщений чатов. */
+// Spring Data создаёт реализацию репозитория в рантайме, поэтому в коде
+// нет ни одной реализации и ни одного new - IDE считает интерфейс
+// неиспользуемым. Отключаем это предупреждение на уровне типа.
 @Repository
 public interface MessageRepository extends JpaRepository<Message, Long> {
 

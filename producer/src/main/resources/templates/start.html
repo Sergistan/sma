@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
     <title>Chat App</title>
 </head>
@@ -7,8 +7,8 @@
 <h1>Chat App</h1>
 <div>
     <div>
-        <label>Login: </label><input type="text" id="login"/><br/><br/>
-        <label>Password: </label><input type="password" id="password"/><br/><br/>
+        <label for="login">Login: </label><input type="text" id="login"/><br/><br/>
+        <label for="password">Password: </label><input type="password" id="password"/><br/><br/>
         <button id="button_login" type="submit">Login</button>
         <p id="authStatus"></p>
         <br/>
@@ -17,17 +17,17 @@
         <br/><br/>
     </div>
     <div id="chatBlock">
-        <label>ChatId: </label><input type="text" id="chat_id"/><br/><br/>
-        <label>Message: </label><label for="message"></label><textarea id="message"></textarea><br/><br/>
+        <label for="chat_id">ChatId: </label><input type="text" id="chat_id"/><br/><br/>
+        <label for="message">Message: </label><textarea id="message"></textarea><br/><br/>
         <button id="sendMessage" type="submit">Send</button>
         <br/>
         <br/>
         <button id="deleteMessage" type="submit">Delete Message</button>
-        <label>Delete message id: </label><input type="text" id="deleteMessageId"/><br/><br/>
+        <label for="deleteMessageId">Delete message id: </label><input type="text" id="deleteMessageId"/><br/><br/>
         <br/>
         <button id="updateMessage" type="submit">Update Message</button>
-        <label>Update message id: </label><input type="text" id="updateMessageId"/><br/><br/>
-        <label>Update message: </label><label for="message"></label><textarea id="update_message"></textarea>
+        <label for="updateMessageId">Update message id: </label><input type="text" id="updateMessageId"/><br/><br/>
+        <label for="update_message">Update message: </label><textarea id="update_message"></textarea>
         <br/><br/>
         <p id="chatError" style="color: red"></p>
         <p id="chatResponse"></p>
@@ -36,6 +36,13 @@
 <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
 <script>
+    // Демо-страница чата. Библиотеки SockJS и STOMP тянутся с CDN: нужна
+    // сеть; без интернета страница не заработает (для офлайн-режима
+    // библиотеки кладут рядом и подключают локально).
+    //
+    // Токен живёт только в памяти страницы (в переменной accessToken) и
+    // стирается при выходе из чата: в localStorage/sessionStorage он не
+    // попадает, чтобы не оставаться в браузере после закрытия вкладки.
     let stompClient = null;
     let accessToken = null;
     let currentUser = null;
@@ -87,7 +94,12 @@
             alert('Введите ChatId.');
             return;
         }
+        // SockJS и STOMP приходят с CDN, поэтому IDE не видит их в проекте
+        // и считает ссылки неразрешёнными - отключаем это ложное
+        // предупреждение.
+        //noinspection JSUnresolvedReference
         const socket = new SockJS('/ws/');
+        //noinspection JSUnresolvedReference
         stompClient = Stomp.over(socket);
         stompClient.connect({Authorization: 'Bearer ' + accessToken}, function (frame) {
             setConnected(true);
@@ -110,6 +122,11 @@
             return;
         }
         stompClient.disconnect();
+        // Токен стирается вместе с соединением: он не должен лежать в
+        // памяти страницы после выхода из чата. Чтобы продолжить, нужно
+        // снова войти (кнопка «Login»).
+        accessToken = null;
+        currentUser = null;
         setConnected(false);
         console.log("Disconnected");
     }
@@ -238,6 +255,13 @@
             .replace(/mm/g, minutes);
     }
 
+    /**
+     * Показывает сообщение из чата.
+     * Тип payload'а указан явно: иначе IDE не знает про поля ответа
+     * сервера (id, senderName и т.д.) и ругается на каждый из них.
+     * @param {{id: number, messageId: number, senderName: string, text: string,
+     *          updatedText: string, isUpdated: boolean, isDeleted: boolean}} jsonMsg
+     */
     function chatOutput(jsonMsg) {
         const elementById = document.getElementById('chatResponse');
         const response = Array.from(elementById.getElementsByTagName('p'));

@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.services;
 
 import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
@@ -37,7 +37,7 @@ import static org.mockito.Mockito.when;
 /**
  * Кэш постов: @Cacheable на чтении, @CachePut на правке и @CacheEvict на
  * удалении работают согласованно.
- *
+ * <p>
  * Гарантия класса: повторное чтение того же поста отдаёт из кэша тот же
  * объект, правка заменяет запись, а удаление выбрасывает её — иначе клиент
  * долго видел бы устаревшую версию поста.

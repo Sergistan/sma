@@ -2,8 +2,8 @@ package com.utochkin.kafkaproducerforsma.repository;
 
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,11 +20,11 @@ import java.util.Optional;
 
 /**
  * Интеграционные тесты репозитория чатов на настоящем postgres.
- *
+ * <p>
  * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
  * схему Liquibase — тесты не зависят от содержимого локальной БД.
  * Имена уникальны: в БД уже есть сиды Liquibase (Sergey, Ilya...).
- *
+ * <p>
  * Проверяются главные гарантии: участие в чате определяется по строке
  * users_chats (в том числе после выхода — строка остаётся), а чат пары
  * находится и не создаётся повторно.
@@ -111,7 +111,7 @@ class ChatRepositoryTest {
     // у него нет, но его строка участия остаётся — по ней находится чат пары.
     @Test
     void isParticipantFalseForLeftParticipant() {
-        leaveChat(member1);
+        leaveChat();
         entityManager.flush();
 
         Assertions.assertFalse(chatRepository.isParticipant(chatId, member1, ParticipantStatus.ACTIVE));
@@ -123,7 +123,7 @@ class ChatRepositoryTest {
     // второй чат.
     @Test
     void findCommonChatFindsChatAfterLeave() {
-        leaveChat(member1);
+        leaveChat();
         entityManager.flush();
 
         Optional<Chat> found = chatRepository.findCommonChat(user1Id, user2Id);
@@ -153,7 +153,7 @@ class ChatRepositoryTest {
     // участия остаётся, поэтому чат находится всегда).
     @Test
     void findChatsOfUserReturnsChatsIncludingLeftOnes() {
-        leaveChat(member1);
+        leaveChat();
         entityManager.flush();
 
         Page<Chat> page = chatRepository.findChatsOfUser(user1Id, PageRequest.of(0, 10));
@@ -166,10 +166,10 @@ class ChatRepositoryTest {
     }
 
     // Помечает участие пользователя как «вышел из чата» (строка остаётся).
-    private void leaveChat(String username) {
+    private void leaveChat() {
         Chat chat = chatRepository.findById(chatId).orElseThrow();
         chat.getParticipants().stream()
-                .filter(participant -> participant.getUser().getName().equals(username))
+                .filter(participant -> participant.getUser().getName().equals(member1))
                 .forEach(participant -> participant.setStatus(ParticipantStatus.LEFT));
     }
 }

@@ -6,19 +6,37 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 /** Репозиторий постов. */
+// Spring Data создаёт реализацию репозитория в рантайме, поэтому в коде
+// нет ни одной реализации и ни одного new - IDE считает интерфейс
+// неиспользуемым. Отключаем это предупреждение на уровне типа.
 @Repository
 public interface PostRepository extends JpaRepository<Post, Long> {
 
     // Лента активности: собственные посты пользователя + посты всех, на кого он
-    // подписан, с пагинацией. LEFT JOIN не отсекает посты пользователя без
-    // подписок, поэтому фильтр стоит в WHERE (автор — сам пользователь или
-    // найдена его подписка на автора).
+    // подписан, с пагинацией.
+    //
+    // Запрос на JPQL, а не на сыром SQL: сортировка приходит из Pageable и
+    // задаётся ИМЕНЕМ СВОЙСТВА сущности (createdAt). Для нативного запроса
+    // пришлось бы писать имя колонки (created_at), и одно неверное слово
+    // («createdAt») давало бы ошибку SQL в рантайме. В JPQL имя свойства
+    // одно и то же в запросе, в Pageable и в тестах.
+    //
+    // Подписки берутся через join коллекции followers: f — тот, кто подписан
+    // на u, поэтому условие f.id = :userId означает «текущий пользователь
+    // подписан на u». Свой по��т пользователя добавляется условием
+    // p.user.id = :userId (свой пост виден всегда, даже без подписок).
+    //
     // ORDER BY в запросе НЕ задан намеренно: направление сортировки приходит
     // из Pageable (isSortAsDesc контроллера).
     // image_link не выбирается: колонка удалена, ссылка генерируется при выдаче.
-    @Query(value = "SELECT p.id, p.description, p.message, p.image_name, p.created_at, p.user_id FROM posts p LEFT JOIN followers f ON f.user_id = p.user_id AND f.follower_id = ?1 WHERE p.user_id = ?1 OR f.follower_id IS NOT NULL", nativeQuery = true)
-    Page<Post> getLastPostsFollowers(Long userId, Pageable pageable);
+    @Query("""
+            select p from Post p
+            where p.user.id = :userId
+               or p.user.id in (select u.id from User u join u.followers f where f.id = :userId)
+            """)
+    Page<Post> getLastPostsFollowers(@Param("userId") Long userId, Pageable pageable);
 }

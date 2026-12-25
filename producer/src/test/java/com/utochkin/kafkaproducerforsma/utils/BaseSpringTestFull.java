@@ -2,7 +2,6 @@ package com.utochkin.kafkaproducerforsma.utils;
 
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.serialization.LongDeserializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.AfterAll;
@@ -19,24 +18,22 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
-import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
  * База интеграционных тестов producer'а: поднимает настоящие Kafka и Redis
  * в Docker и даёт тестам потребителя для проверки доставки событий.
- *
+ * <p>
  * Жизненным циклом контейнеров управляет расширение Testcontainers
  * (@Container): контейнеры поднимаются до тестов класса и останавливаются
  * после него. Каждый класс получает чистые брокер и кэш (никаких
  * сохранённых offset'ов и значений кэша).
- *
+ * <p>
  * Контекст Spring помечен @DirtiesContext(AFTER_CLASS): после перезапуска
  * контейнеры получают новые порты, а закэшированный контекст держал бы
  * старые и подключался бы к мёртвым контейнерам.
- *
+ * <p>
  * Гарантия класса: интеграционные тесты идут на настоящих Kafka и Redis,
  * а состояние брокера и кэша не протекает между классами.
  */
@@ -45,33 +42,23 @@ import java.util.UUID;
 @ActiveProfiles("it")
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 public class BaseSpringTestFull {
-    static String DOCKER_IMAGE_KAFKA = "confluentinc/cp-kafka:7.4.0";
+    static final String DOCKER_IMAGE_KAFKA = "confluentinc/cp-kafka:7.4.0";
 
     // @Container: старт/стоп контейнеров делает расширение Testcontainers.
     @Container
     static final KafkaContainer kafkaContainer = new KafkaContainer(DockerImageName.parse(DOCKER_IMAGE_KAFKA));
 
+    // @Container: старт/стоп контейнеров делает расширение Testcontainers,
+    // поэтому try-with-resources здесь не нужен — контейнер закрывает сам
+    // Testcontainers после класса теста.
     @Container
+    @SuppressWarnings("resource")
     static final GenericContainer<?> redisContainer = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
             .withCommand("redis-server", "--requirepass", "testpassword")
             .withExposedPorts(6379);
 
     // Уровень protected: outbox-тест читает консьюмер напрямую (поиск записи по eventId).
     protected static Consumer<Long, String> kafkaConsumer;
-
-    // Читает одно сообщение из топика (используется тестами продюсера и листенера).
-    // Таймаут 5 секунд: сообщение к этому моменту уже опубликовано, поэтому
-    // долгое ожидание — признак зависшего теста, а не норма.
-    protected ConsumerRecord<Long, String> readOutboundMessage(String outboundTopic) {
-        kafkaConsumer.subscribe(List.of(outboundTopic));
-        ConsumerRecord<Long, String> record =
-                KafkaTestUtils.getSingleRecord(kafkaConsumer, outboundTopic, Duration.ofSeconds(5));
-        // Offset фиксируем явно: следующий тест подписывается заново, и позиция
-        // потребителя после ребаланса сбрасывается на committed offset. Без
-        // commit следующий тест прочитал бы запись предыдущего.
-        kafkaConsumer.commitSync();
-        return record;
-    }
 
     // Подключает тест к контейнерам Kafka и Redis.
     @DynamicPropertySource
