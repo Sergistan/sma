@@ -6,6 +6,10 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.NonNull;
+import org.springframework.lang.Nullable;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -21,13 +25,18 @@ import java.util.stream.Collectors;
  * Центральный переводчик исключений в HTTP-ответы: каждому типу — свой статус
  * и тело ErrorResponse {"messageError": "..."}. Контроллеры при этом остаются
  * чистыми от try/catch.
- *
+ * <p>
  * Базовый ResponseEntityExceptionHandler закрывает стандартные ошибки Spring
  * MVC (битый JSON, несовпадение типа path-переменной, неподдерживаемый метод
  * и т.п.) с их «родными» статусами — иначе общий обработчик ниже превратил бы
  * их всех в 500. Все ошибки, доехавшие сюда, логируются: 5xx — с полным
  * стектрейсом (HTTP-ответ клиенту его не несёт), 4xx — на уровне debug: это
  * вина клиента, а не сервера.
+ * <p>
+ * Ошибки безопасности переводятся явно: AccessDeniedException -> 403,
+ * AuthenticationCredentialsNotFoundException -> 401. Иначе они попали бы в
+ * «сетку» для непредвиденных ошибок, и клиент получил бы 500 вместо
+ * правильного кода.
  */
 @Slf4j
 @RestControllerAdvice
@@ -38,6 +47,29 @@ public class ExceptionControllerAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ForbiddenException.class)
     public ErrorResponse handlerForbiddenException(ForbiddenException forbiddenException) {
         return new ErrorResponse(forbiddenException.getMessage());
+    }
+
+    // Отказ Spring Security (AccessDeniedException): это 403, а не 500.
+    // Без отдельного обработчика сообщение попало бы в «сетку» для
+    // непредвиденных ошибок, и клиент получал бы 500 вместо 403.
+    // Обработчик нужен на будущее: сейчас все админ-эндпоинты закрыты ещё и
+    // правилом URL, поэтому до @PreAuthorize дело не доходит.
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    @ExceptionHandler(AccessDeniedException.class)
+    public ErrorResponse handlerAccessDeniedException(AccessDeniedException accessDeniedException) {
+        log.debug("Доступ запрещён: {}", accessDeniedException.getMessage());
+        return new ErrorResponse("Ошибка: доступ запрещён!");
+    }
+
+    // Запрос без аутентификации (токена нет или он недействителен) — 401.
+    // Такой запрос обычно отсекается цепочкой безопасности раньше, но если
+    // пользователя нет в контексте (SecurityUtils), ошибка должна остаться
+    // «нет токена», а не превратиться в 500.
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    @ExceptionHandler(AuthenticationCredentialsNotFoundException.class)
+    public ErrorResponse handlerAuthenticationCredentialsNotFound(AuthenticationCredentialsNotFoundException e) {
+        log.debug("Аутентификация не найдена: {}", e.getMessage());
+        return new ErrorResponse("Требуется аутентификация.");
     }
 
     // Неверное имя или пароль при логине.
@@ -109,10 +141,16 @@ public class ExceptionControllerAdvice extends ResponseEntityExceptionHandler {
 
     // Провал валидации @Valid у DTO из @RequestBody/@RequestPart:
     // сообщения полей склеиваются в одну читаемую строку.
+    // @NonNull/@Nullable повторяют контракт ResponseEntityExceptionHandler
+    // (его методы объявлены в пакете с @NonNullApi): без них IDEA ругается,
+    // что переопределение не подтверждает nullability оригинала. Тело
+    // ответа (body) в оригинале @Nullable — поэтому здесь оно тоже
+    // @Nullable, иначе проверка body != null стала бы «всегда истинной».
     @Override
-    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
-                                                                   HttpHeaders headers, HttpStatusCode status,
-                                                                   WebRequest request) {
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(@NonNull MethodArgumentNotValidException ex,
+                                                                   @NonNull HttpHeaders headers,
+                                                                   @NonNull HttpStatusCode status,
+                                                                   @NonNull WebRequest request) {
         String message = ex.getBindingResult().getAllErrors().stream()
                 .map(ObjectError::getDefaultMessage)
                 .collect(Collectors.joining("; "));
@@ -121,9 +159,10 @@ public class ExceptionControllerAdvice extends ResponseEntityExceptionHandler {
 
     // Нарушение ограничений на параметрах методов контроллера (например, границы page/size).
     @Override
-    protected ResponseEntity<Object> handleHandlerMethodValidationException(HandlerMethodValidationException ex,
-                                                                            HttpHeaders headers, HttpStatusCode status,
-                                                                            WebRequest request) {
+    protected ResponseEntity<Object> handleHandlerMethodValidationException(@NonNull HandlerMethodValidationException ex,
+                                                                            @NonNull HttpHeaders headers,
+                                                                            @NonNull HttpStatusCode status,
+                                                                            @NonNull WebRequest request) {
         return super.handleExceptionInternal(ex, new ErrorResponse(ex.getMessage()), headers, status, request);
     }
 
@@ -131,8 +170,10 @@ public class ExceptionControllerAdvice extends ResponseEntityExceptionHandler {
     // базового класса не передаёт своё) заполняется ErrorResponse, серверные
     // статусы логируются с полным стектрейсом.
     @Override
-    protected ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpHeaders headers,
-                                                              HttpStatusCode statusCode, WebRequest request) {
+    protected ResponseEntity<Object> handleExceptionInternal(@NonNull Exception ex, @Nullable Object body,
+                                                              @NonNull HttpHeaders headers,
+                                                              @NonNull HttpStatusCode statusCode,
+                                                              @NonNull WebRequest request) {
         if (statusCode.is5xxServerError()) {
             log.error("Ошибка Spring MVC ({}): {}", ex.getClass().getSimpleName(), ex.getMessage(), ex);
         }

@@ -1,6 +1,6 @@
 package com.utochkin.kafkaproducerforsma.security;
 
-import com.utochkin.kafkaproducerforsma.models.Role;
+import com.utochkin.common.entity.Role;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -15,14 +15,18 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
  * настоящем фильтре JWT и настоящих данных (пользователи из liquibase-сидов).
  * Проверяемые правила: аноним -> 401, USER на админ-эндпоинте -> 403,
  * ADMIN -> 200, публичные пути (swagger, health) открыты без токена.
- *
+ * <p>
  * Гарантия класса: правила доступа в цепочке безопасности совпадают с
  * задуманными для каждой роли и для анонимного клиента.
  */
 @AutoConfigureMockMvc
 public class SecurityMatrixTest extends BaseSpringTestFull {
 
+    // MockMvc здесь даёт @AutoConfigureMockMvc (Spring Boot поднимает
+    // standalone-конфигурацию MVC), но IDEA не анализирует эту аннотацию
+    // и считает, что бина нет, — отключаем это ложное предупреждение.
     @Autowired
+    //noinspection SpringJavaInjectionPointsAutowiringInspection
     private MockMvc mvc;
     @Autowired
     private JwtTokenProvider tokenProvider;

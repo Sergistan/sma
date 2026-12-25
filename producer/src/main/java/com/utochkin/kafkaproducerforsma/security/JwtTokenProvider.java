@@ -3,8 +3,8 @@ package com.utochkin.kafkaproducerforsma.security;
 
 import com.utochkin.kafkaproducerforsma.dto.response.TokenResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.props.JwtProperties;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import io.jsonwebtoken.Claims;

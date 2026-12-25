@@ -1,8 +1,8 @@
 package com.utochkin.kafkaproducerforsma.security;
 
 
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

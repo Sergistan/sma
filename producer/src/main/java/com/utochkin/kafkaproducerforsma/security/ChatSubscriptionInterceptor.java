@@ -3,6 +3,8 @@ package com.utochkin.kafkaproducerforsma.security;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.lang.NonNull;
+import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -40,8 +42,12 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
     // Проверяет доступ к чату по SUBSCRIBE: участник читает события,
     // посторонний — нет (сама подписка блокируется, отказ уходит в
     // /user/queue/errors).
+    // @Nullable на результате — контракт ChannelInterceptor: null означает
+    // «сообщение отбрасывать» (здесь так и делаем при отказе в доступе).
+    // @NonNull на параметрах — параметры Spring всегда непустые.
     @Override
-    public Message<?> preSend(Message<?> message, MessageChannel channel) {
+    @Nullable
+    public Message<?> preSend(@NonNull Message<?> message, @NonNull MessageChannel channel) {
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
         if (accessor == null || !StompCommand.SUBSCRIBE.equals(accessor.getCommand())) {
             return message;

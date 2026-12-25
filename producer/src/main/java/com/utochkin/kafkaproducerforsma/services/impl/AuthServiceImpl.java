@@ -7,7 +7,7 @@ import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.InvalidCredentialsException;
 import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.AuthService;
@@ -20,6 +20,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Locale;
 
 /**
  * Сервис аутентификации: регистрация, логин с проверкой пароля и обновление JWT-пар.
@@ -44,12 +46,35 @@ public class AuthServiceImpl implements AuthService {
         if (userRepository.findByName(request.getName()).isPresent()) {
             throw new BadInputDataException(String.format("Пользователь с именем %s уже существует", request.getName()));
         }
+        // Уникальность users.email проверяется так же: без этой проверки повторная
+        // регистрация с той же почтой роняла бы транзакцию на ограничении UNIQUE
+        // (DataIntegrityViolationException) и клиент получил бы 500 вместо 400.
+        String email = normalizeEmail(request.getEmail());
+        if (userRepository.existsByEmail(email)) {
+            throw new BadInputDataException(String.format("Пользователь с email %s уже существует", email));
+        }
         User user = userMapper.toEntity(request);
+        // Почта сохраняется в нормализованном виде (нижний регистр, без
+        // пробелов): иначе «Tom@ya.com» и «tom@ya.com» были бы разными
+        // адресами при единственной колонке users.email UNIQUE.
+        user.setEmail(email);
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         UserResponse response = userMapper.toResponse(userRepository.save(user));
         // Пароль в лог не попадает: только назначенный БД id и имя.
         log.info("Зарегистрирован пользователь id={} ({})", user.getId(), user.getName());
         return response;
+    }
+
+    // Нормализация почты: обрезка пробелов и нижний регистр. locale ROOT —
+    // чтобы правило не зависело от локали сервера (в «турецкой» локали
+    // заглавная I превратилась бы в точку с точкой).
+    // Пустая почта — ошибка запроса (400): на границе REST её отсекает
+    // валидация DTO, но сервис должен быть безопасен и при прямом вызове.
+    private String normalizeEmail(String email) {
+        if (email == null || email.isBlank()) {
+            throw new BadInputDataException("Email не должен быть пустым.");
+        }
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     // Логин: AuthenticationManager сверяет пароль с BCrypt-хешем в БД.

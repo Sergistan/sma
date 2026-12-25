@@ -2,8 +2,8 @@ package com.utochkin.kafkaproducerforsma.security;
 
 import com.utochkin.kafkaproducerforsma.dto.response.TokenResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.props.JwtProperties;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import org.junit.jupiter.api.Assertions;
@@ -23,7 +23,7 @@ import static org.mockito.Mockito.when;
  * Проверяет разделение access- и refresh-токенов по claim'у "typ":
  * refresh не должен проходить как access, access не должен годиться
  * для обновления пары токенов.
- *
+ * <p>
  * Гарантия класса: токен одного типа нельзя использовать вместо другого,
  * поэтому подмена access-токена на /refresh невозможна.
  */

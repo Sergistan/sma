@@ -1,8 +1,8 @@
 package com.utochkin.kafkaproducerforsma.security;
 
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.services.interfaces.UserService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -18,11 +18,11 @@ import static org.mockito.Mockito.when;
 /**
  * Мост между Spring Security и пользователями приложения: по имени
  * достаёт пользователя БД и отдаёт его как UserDetails.
- *
+ * <p>
  * Это единственное место, где BCrypt-хеш пароля из БД попадает в
  * Authentication при логине, поэтому конвертация User -> JwtEntity
  * проверяется отдельно.
- *
+ * <p>
  * Гарантия класса: пароль сверяется по хешу из БД, а неизвестный
  * пользователь даёт исключение Spring Security, а не 500.
  */

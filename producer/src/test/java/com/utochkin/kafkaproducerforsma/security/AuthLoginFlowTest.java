@@ -25,18 +25,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Интеграционный тест настоящего логина.
- *
+ * <p>
  * Юнит-тесты авторизации подменяют AuthenticationManager, а @WebMvcTest-
  * слайсы — и сам сервис: из-за этого цепочка «BCrypt-хеш в БД ->
  * DaoAuthenticationProvider -> JwtUserDetailsService -> Authentication»
  * не проверялась НИ ОДНИМ тестом. Здесь всё настоящее: настоящая БД,
  * настоящий кодировщик паролей, настоящий менеджер аутентификации и
  * настоящий JWT-провайдер.
- *
+ * <p>
  * Проверяется ровно то, что ломается незаметно: пароль сверяется с
  * BCrypt-хешем (а не с открытым текстом), неверный пароль даёт 400, а
  * выданный access-токен действительно открывает защищённый эндпоинт.
- *
+ * <p>
  * Гарантия класса: логин не принимает неверный пароль, а выданный токен
  * действительно даёт доступ к защищённым эндпоинтам.
  */
@@ -48,7 +48,11 @@ class AuthLoginFlowTest extends BaseSpringTestFull {
     // (контейнер postgres из профиля "it"), а имя пользователя уникально.
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
+    // MockMvc даёт @AutoConfigureMockMvc (Spring Boot поднимает
+    // standalone-конфигурацию MVC), но IDEA не анализирует эту аннотацию
+    // и считает, что бина нет, — отключаем это ложное предупреждение.
     @Autowired
+    //noinspection SpringJavaInjectionPointsAutowiringInspection
     private MockMvc mockMvc;
     @Autowired
     private AuthService authService;
@@ -80,9 +84,9 @@ class AuthLoginFlowTest extends BaseSpringTestFull {
 
     // Логин настоящим HTTP-запросом и разбор ответа в TokenResponse: так
     // проверяется контракт эндпоинта логина целиком, а не только сервис.
-    private TokenResponse loginAndReadTokens(String name, String password) throws Exception {
+    private TokenResponse loginAndReadTokens(String name) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
-                        .content(loginBody(name, password))
+                        .content(loginBody(name, PASSWORD))
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
@@ -106,7 +110,7 @@ class AuthLoginFlowTest extends BaseSpringTestFull {
     // выдача токенов. Access-токен — рабочий, refresh — тоже.
     @Test
     void loginWithCorrectPasswordReturnsWorkingTokens() throws Exception {
-        TokenResponse tokens = loginAndReadTokens(userName, PASSWORD);
+        TokenResponse tokens = loginAndReadTokens(userName);
 
         Assertions.assertEquals(userName, tokens.getName());
         Assertions.assertNotNull(tokens.getId());
@@ -147,20 +151,21 @@ class AuthLoginFlowTest extends BaseSpringTestFull {
         mockMvc.perform(get("/api/v1/posts/999999"))
                 .andExpect(status().isUnauthorized());
 
-        TokenResponse tokens = loginAndReadTokens(userName, PASSWORD);
+        TokenResponse tokens = loginAndReadTokens(userName);
 
         mockMvc.perform(get("/api/v1/posts/999999")
                         .header("Authorization", "Bearer " + tokens.getAccessToken()))
                 .andExpect(status().isNotFound());
     }
 
-    // Обмен refresh-токена на новую пару токенов.
+    // Обмен refresh-токена на новую пару токенов. Тело запроса — объект
+    // с полем refreshToken.
     @Test
     void refreshTokenExchangesForNewTokens() throws Exception {
-        TokenResponse tokens = loginAndReadTokens(userName, PASSWORD);
+        TokenResponse tokens = loginAndReadTokens(userName);
 
         MvcResult result = mockMvc.perform(post("/api/v1/auth/refresh")
-                        .content(tokens.getRefreshToken())
+                        .content("{\"refreshToken\": \"" + tokens.getRefreshToken() + "\"}")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
@@ -176,7 +181,7 @@ class AuthLoginFlowTest extends BaseSpringTestFull {
     @Test
     void refreshWithGarbageTokenIsForbidden() throws Exception {
         mockMvc.perform(post("/api/v1/auth/refresh")
-                        .content("not-a-jwt")
+                        .content("{\"refreshToken\": \"not-a-jwt\"}")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());

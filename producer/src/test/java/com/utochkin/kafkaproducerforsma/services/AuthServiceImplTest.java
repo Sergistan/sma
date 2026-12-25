@@ -8,8 +8,8 @@ import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.InvalidCredentialsException;
 import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.impl.AuthServiceImpl;
@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -35,7 +36,7 @@ import static org.mockito.Mockito.*;
 /**
  * Регистрация и аутентификация: пароль хешируется BCrypt, а клиент получает
  * пару access/refresh-токенов.
- *
+ * <p>
  * Гарантия класса: наружу не уходит пароль, а ошибки Spring переводятся в
  * доменные исключения с понятным клиенту кодом ответа.
  */
@@ -133,6 +134,88 @@ class AuthServiceImplTest {
         doReturn(Optional.of(user1)).when(userRepository).findByName(request.getName());
 
         Assertions.assertThrows(BadInputDataException.class, () -> authService.register(request));
+        Mockito.verify(userRepository, Mockito.never()).save(Mockito.any(User.class));
+    }
+
+    // Регистрация с уже занятой почтой -> 400 (BadInputDataException), а не
+    // 500 от ограничения UNIQUE в БД: почта проверяется заранее, и
+    // сохранения не происходит.
+    @Test
+    void registerDuplicateEmail() {
+        RegisterRequest request = RegisterRequest.builder()
+                .name("NewUser")
+                .password("111")
+                .email("sergistan.utochkin@yandex.ru")
+                .build();
+
+        doReturn(Optional.empty()).when(userRepository).findByName(request.getName());
+        doReturn(true).when(userRepository).existsByEmail("sergistan.utochkin@yandex.ru");
+
+        Assertions.assertThrows(BadInputDataException.class, () -> authService.register(request));
+        Mockito.verify(userRepository, Mockito.never()).save(Mockito.any(User.class));
+    }
+
+    // Почта нормализуется при регистрации: обрезка пробелов и нижний регистр.
+    // Иначе «Tom@ya.com» и «tom@ya.com» были бы разными адресами при
+    // единственной колонке users.email UNIQUE.
+    @Test
+    void registerNormalizesEmail() {
+        RegisterRequest request = RegisterRequest.builder()
+                .name("NewUser")
+                .password("111")
+                .email("  NewUser@Ya.COM ")
+                .build();
+
+        User user = User.builder()
+                .id(10L)
+                .name("NewUser")
+                .email("NewUser@Ya.COM")
+                .role(Role.ROLE_USER)
+                .build();
+
+        doReturn(Optional.empty()).when(userRepository).findByName(request.getName());
+        doReturn(false).when(userRepository).existsByEmail("newuser@ya.com");
+        doReturn(user).when(userMapper).toEntity(request);
+        doReturn("qwerty123").when(passwordEncoder).encode(request.getPassword());
+        doReturn(user).when(userRepository).save(Mockito.any(User.class));
+        doReturn(UserResponse.builder().id(10L).name("NewUser").email("newuser@ya.com").build())
+                .when(userMapper).toResponse(Mockito.any(User.class));
+
+        authService.register(request);
+
+        ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+        Mockito.verify(userRepository).save(saved.capture());
+        Assertions.assertEquals("newuser@ya.com", saved.getValue().getEmail());
+    }
+
+    // Пустая почта — ошибка запроса (400), а не 500 от ограничения NOT NULL
+    // в БД: сервис проверяет почту сам, даже если вызван мимо валидации DTO.
+    @Test
+    void registerWithBlankEmail() {
+        RegisterRequest blank = RegisterRequest.builder()
+                .name("NewUser")
+                .password("111")
+                .email("   ")
+                .build();
+
+        doReturn(Optional.empty()).when(userRepository).findByName(blank.getName());
+
+        Assertions.assertThrows(BadInputDataException.class, () -> authService.register(blank));
+        Mockito.verify(userRepository, Mockito.never()).save(Mockito.any(User.class));
+    }
+
+    // Совсем отсутствующая почта — тот же 400: null не должен доходить до БД.
+    @Test
+    void registerWithNullEmail() {
+        RegisterRequest noEmail = RegisterRequest.builder()
+                .name("NewUser")
+                .password("111")
+                .email(null)
+                .build();
+
+        doReturn(Optional.empty()).when(userRepository).findByName(noEmail.getName());
+
+        Assertions.assertThrows(BadInputDataException.class, () -> authService.register(noEmail));
         Mockito.verify(userRepository, Mockito.never()).save(Mockito.any(User.class));
     }
 

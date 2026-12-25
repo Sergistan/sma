@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.security;
 
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
  * (User/Chat/Post) вместо дублирующихся приватных хелперов currentUser():
  * имя берётся из security-контекста, сущность — из БД.
  */
+// Класс поднимает Spring (компонент-сканирование) и внедряется по типу,
+// поэтому прямого new в коде нет - IDE считает класс неиспользуемым.
 @Component
 @RequiredArgsConstructor
 public class CurrentUserProvider {

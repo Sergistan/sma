@@ -15,8 +15,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
@@ -33,6 +36,7 @@ import java.io.IOException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
+import java.util.Objects;
 
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
@@ -68,6 +72,10 @@ class ExceptionControllerAdviceTest {
     // исключения, чтобы advice отработал штатный сценарий обработки ошибки.
     @RestController
     static class ThrowingController {
+
+        // Ответ эндпоинта с валидным телом: тело не важно (проверяется
+        // код 400 и перечисление полей), но оно должно быть.
+        private static final String VALIDATION_OK = "ok";
 
         // Сбой хранилища: StorageException с причиной внутри — проверяется
         // маппинг в 500 и отсутствие причины в теле ответа.
@@ -129,11 +137,26 @@ class ExceptionControllerAdviceTest {
             throw new IllegalArgumentException("Некорректное значение параметра");
         }
 
+        // Отказ Spring Security (AccessDeniedException): это 403, а не 500.
+        // Без отдельного обработчика сообщение попало бы в «сетку» для
+        // непредвиденных ошибок, и клиент получил бы 500 вместо 403.
+        @GetMapping("/throw-access-denied")
+        public String throwAccessDenied() {
+            throw new AccessDeniedException("Доступ к ресурсу запрещён");
+        }
+
+        // Запрос без аутентификации: AuthenticationCredentialsNotFoundException
+        // переводится в 401 (а не 500).
+        @GetMapping("/throw-no-credentials")
+        public String throwNoCredentials() {
+            throw new AuthenticationCredentialsNotFoundException("В контексте безопасности нет пользователя");
+        }
+
         // Эндпоинт с @Valid-телом: пустые поля LoginRequest должны дать 400
         // с сообщениями по каждому полю.
         @PostMapping("/throw-validation")
         public String throwValidation(@Valid @RequestBody LoginRequest request) {
-            return "ok";
+            return VALIDATION_OK;
         }
     }
 
@@ -256,6 +279,24 @@ class ExceptionControllerAdviceTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: сообщение не найдено!"));
     }
 
+    // Отказ Spring Security даёт 403, а не 500: «нет прав» — это ответ
+    // клиенту, а не внутренняя ошибка сервера.
+    @Test
+    void accessDeniedResponds403() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/throw-access-denied"))
+                .andExpect(status().isForbidden())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
+    }
+
+    // Запрос без аутентификации даёт 401, а не 500: клиент должен знать,
+    // что надо повторить вход, а не ловить «внутреннюю ошибку».
+    @Test
+    void authenticationCredentialsNotFoundResponds401() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/throw-no-credentials"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Требуется аутентификация."));
+    }
+
     // Некорректное значение аргумента даёт 400 — страховка на границы
     // PageRequest и прочие «некорректные значения».
     @Test
@@ -272,10 +313,17 @@ class ExceptionControllerAdviceTest {
     void handleExceptionInternalLogsServerErrorAndBuildsErrorResponse() {
         Exception cause = new IllegalStateException("Внутренний сбой");
 
-        ResponseEntity<Object> response = advice.handleExceptionInternal(cause, null, new HttpHeaders(),
-                HttpStatus.INTERNAL_SERVER_ERROR, webRequest());
+        ResponseEntity<Object> response = Objects.requireNonNull(
+                advice.handleExceptionInternal(cause, null, new HttpHeaders(),
+                        HttpStatus.INTERNAL_SERVER_ERROR, webRequest()),
+                "Ответ не может быть null");
 
-        Assertions.assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+        // getStatusCode() помечен в Spring как @Nullable (у ResponseEntity
+        // статус может быть не выставлен), поэтому сначала проверяем, что
+        // статус есть, и только потом сравниваем.
+        HttpStatusCode statusCode = response.getStatusCode();
+        Assertions.assertNotNull(statusCode, "Ответ должен содержать статус");
+        Assertions.assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, statusCode);
         Assertions.assertInstanceOf(ErrorResponse.class, response.getBody());
         Assertions.assertEquals("Внутренний сбой", ((ErrorResponse) response.getBody()).getMessageError());
 
@@ -290,10 +338,14 @@ class ExceptionControllerAdviceTest {
     void handleExceptionInternalKeepsProvidedBody() {
         ErrorResponse body = new ErrorResponse("готовое тело ошибки");
 
-        ResponseEntity<Object> response = advice.handleExceptionInternal(new IllegalStateException("Внутренний сбой"),
-                body, new HttpHeaders(), HttpStatus.BAD_REQUEST, webRequest());
+        ResponseEntity<Object> response = Objects.requireNonNull(
+                advice.handleExceptionInternal(new IllegalStateException("Внутренний сбой"),
+                        body, new HttpHeaders(), HttpStatus.BAD_REQUEST, webRequest()),
+                "Ответ не может быть null");
 
-        Assertions.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        HttpStatusCode statusCode = response.getStatusCode();
+        Assertions.assertNotNull(statusCode, "Ответ должен содержать статус");
+        Assertions.assertEquals(HttpStatus.BAD_REQUEST, statusCode);
         Assertions.assertSame(body, response.getBody());
     }
 

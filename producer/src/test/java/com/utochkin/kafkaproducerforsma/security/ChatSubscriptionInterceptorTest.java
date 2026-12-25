@@ -8,6 +8,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
@@ -17,6 +18,7 @@ import org.springframework.messaging.support.MessageBuilder;
 import java.util.HashMap;
 
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -27,7 +29,7 @@ import static org.mockito.Mockito.when;
  * (/user/queue/errors) и не-SUBSCRIBE команды не проверяются вовсе.
  * Также проверяется, что сообщения без STOMP-заголовков и SUBSCRIBE без
  * destination проходят без проверки чата.
- *
+ * <p>
  * Гарантия класса: чужие чаты нельзя подписать, а посторонний получает
  * отказ в свой /user/queue/errors, а не молчаливый отказ соединения.
  */
@@ -36,6 +38,10 @@ class ChatSubscriptionInterceptorTest {
 
     @InjectMocks
     private ChatSubscriptionInterceptor interceptor;
+
+    // Канал интерцептор не использует, но по контракту Spring он непустой,
+    // поэтому в тестах подставляем заглушку вместо null.
+    private final MessageChannel channel = mock(MessageChannel.class);
     @Mock
     private ChatService chatService;
     @Mock
@@ -59,7 +65,7 @@ class ChatSubscriptionInterceptorTest {
         Message<?> message = stompMessage(StompCommand.SUBSCRIBE, "/chat/2");
         when(chatService.isChatMember(2L, "Sergey")).thenReturn(true);
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
         verifyNoInteractions(messagingTemplate);
@@ -72,7 +78,7 @@ class ChatSubscriptionInterceptorTest {
         Message<?> message = stompMessage(StompCommand.SUBSCRIBE, "/chat/2");
         when(chatService.isChatMember(2L, "Sergey")).thenReturn(false);
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertNull(result);
         verify(messagingTemplate).convertAndSendToUser(eq("Sergey"), eq("/queue/errors"),
@@ -84,7 +90,7 @@ class ChatSubscriptionInterceptorTest {
     void subscribeWithMalformedChatIdIsRejected() {
         Message<?> message = stompMessage(StompCommand.SUBSCRIBE, "/chat/abc");
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertNull(result);
         verify(messagingTemplate).convertAndSendToUser(eq("Sergey"), eq("/queue/errors"),
@@ -97,7 +103,7 @@ class ChatSubscriptionInterceptorTest {
     void subscribeToServiceDestinationPassesWithoutChatCheck() {
         Message<?> message = stompMessage(StompCommand.SUBSCRIBE, "/user/queue/errors");
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
         verifyNoInteractions(chatService, messagingTemplate);
@@ -109,7 +115,7 @@ class ChatSubscriptionInterceptorTest {
     void nonSubscribeCommandPassesThrough() {
         Message<?> message = stompMessage(StompCommand.SEND, "/app/chats/2/messages");
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
         verifyNoInteractions(chatService, messagingTemplate);
@@ -123,7 +129,7 @@ class ChatSubscriptionInterceptorTest {
         accessor.setDestination("/chat/2");
         Message<?> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertNull(result);
         verifyNoInteractions(chatService, messagingTemplate);
@@ -136,7 +142,7 @@ class ChatSubscriptionInterceptorTest {
     void messageWithoutStompHeadersPassesThrough() {
         Message<?> message = new GenericMessage<>(new byte[0], new HashMap<>());
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
         verifyNoInteractions(chatService, messagingTemplate);
@@ -150,7 +156,7 @@ class ChatSubscriptionInterceptorTest {
         accessor.setLeaveMutable(true);
         Message<?> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
         verifyNoInteractions(chatService, messagingTemplate);

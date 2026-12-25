@@ -1,8 +1,8 @@
 package com.utochkin.kafkaproducerforsma.security;
 
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
@@ -25,7 +25,7 @@ import static org.mockito.Mockito.when;
 /**
  * Юнит-тесты общего компонента текущего пользователя: имя берётся из
  * security-контекста, сущность — из БД.
- *
+ * <p>
  * Гарантия класса: текущий пользователь всегда разрешается в сущность БД по
  * имени из контекста, а отсутствие аккаунта даёт понятную доменную ошибку.
  */
@@ -40,7 +40,7 @@ class CurrentUserProviderTest {
     private SecurityContext securityContext;
     @Mock
     private Authentication authentication;
-    PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     // Очистка thread-local SecurityContextHolder: мок-контекст, оставшийся
     // после теста, «протекает» в тесты, идущие позже в том же потоке.

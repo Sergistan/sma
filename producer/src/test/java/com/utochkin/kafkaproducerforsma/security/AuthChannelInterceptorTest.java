@@ -8,6 +8,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
@@ -20,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -28,12 +30,12 @@ import static org.mockito.Mockito.when;
 /**
  * Аутентификация STOMP-сессии: CONNECT-кадр обязан нести валидный
  * access-токен в нативном заголовке Authorization.
- *
+ * <p>
  * WebSocket-трафик не проходит через сервлетную цепочку Spring Security,
  * поэтому этот интерцептор — единственная точка, где решается, пустит ли
  * клиента в чаты. Покрытие этих веток раньше было нулевым: отказ по
  * отсутствующему или неверному заголовку никто не проверял.
- *
+ * <p>
  * Гарантия класса: без валидного Bearer-токена STOMP-соединение не
  * устанавливается, а валидный токен становится Principal'ом сессии.
  */
@@ -42,6 +44,10 @@ class AuthChannelInterceptorTest {
 
     @InjectMocks
     private AuthChannelInterceptor interceptor;
+
+    // Канал интерцептор не использует, но по контракту Spring он непустой,
+    // поэтому в тестах подставляем заглушку вместо null.
+    private final MessageChannel channel = mock(MessageChannel.class);
     @Mock
     private JwtTokenProvider jwtTokenProvider;
 
@@ -67,10 +73,13 @@ class AuthChannelInterceptorTest {
         when(jwtTokenProvider.validateAccessToken("valid-token")).thenReturn(true);
         when(jwtTokenProvider.getAuthentication("valid-token")).thenReturn(authentication);
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
-        StompHeaderAccessor accessor = StompHeaderAccessor.getAccessor(result, StompHeaderAccessor.class);
+        // Accessor берём из исходного сообщения: результат preSend по
+        // контракту @Nullable, и передавать его в getAccessor (который ждёт
+        // непустое значение) нельзя.
+        StompHeaderAccessor accessor = StompHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
         Assertions.assertNotNull(accessor);
         Assertions.assertSame(authentication, accessor.getUser(),
                 "Валидный токен должен стать Principal'ом STOMP-сессии");
@@ -82,7 +91,7 @@ class AuthChannelInterceptorTest {
         Message<?> message = connectMessage(null);
 
         MessagingException exception = Assertions.assertThrows(MessagingException.class,
-                () -> interceptor.preSend(message, null));
+                () -> interceptor.preSend(message, channel));
 
         Assertions.assertEquals("Токен доступа отсутствует или недействителен!", exception.getMessage());
         // Заголовка нет — проверять нечего: провайдер не трогаем вовсе.
@@ -95,7 +104,7 @@ class AuthChannelInterceptorTest {
     void connectWithNonBearerHeaderIsRejected() {
         Message<?> message = connectMessage("Basic dXNlcjpwYXNz");
 
-        Assertions.assertThrows(MessagingException.class, () -> interceptor.preSend(message, null));
+        Assertions.assertThrows(MessagingException.class, () -> interceptor.preSend(message, channel));
 
         verify(jwtTokenProvider, never()).validateAccessToken(anyString());
     }
@@ -106,7 +115,7 @@ class AuthChannelInterceptorTest {
         Message<?> message = connectMessage("Bearer invalid-token");
         when(jwtTokenProvider.validateAccessToken("invalid-token")).thenReturn(false);
 
-        Assertions.assertThrows(MessagingException.class, () -> interceptor.preSend(message, null));
+        Assertions.assertThrows(MessagingException.class, () -> interceptor.preSend(message, channel));
 
         verify(jwtTokenProvider, never()).getAuthentication(anyString());
     }
@@ -118,18 +127,22 @@ class AuthChannelInterceptorTest {
         Message<?> message = connectMessage("Bearer ");
         when(jwtTokenProvider.validateAccessToken("")).thenReturn(false);
 
-        Assertions.assertThrows(MessagingException.class, () -> interceptor.preSend(message, null));
+        Assertions.assertThrows(MessagingException.class, () -> interceptor.preSend(message, channel));
     }
 
-    // Битый (не JWT) токен: провайдер бросает JwtException, и интерцептор
-    // его НЕ глотает (в отличие от REST-фильтра) — STOMP-слой закрывает
-    // соединение: для клиента результат тот же, отличается лишь тип ошибки.
+    // Битый (не JWT) токен: провайдер бросает JwtException, а интерцептор
+    // переводит его в MessagingException — соединение закрывается с понятным
+    // текстом «токен недействителен», а не с внутренней ошибкой разбора JWT.
     @Test
-    void connectWithMalformedTokenPropagatesJwtException() {
+    void connectWithMalformedTokenIsRejected() {
         Message<?> message = connectMessage("Bearer not-a-jwt");
         when(jwtTokenProvider.validateAccessToken("not-a-jwt")).thenThrow(new JwtException("malformed"));
 
-        Assertions.assertThrows(JwtException.class, () -> interceptor.preSend(message, null));
+        MessagingException exception = Assertions.assertThrows(MessagingException.class,
+                () -> interceptor.preSend(message, channel));
+
+        Assertions.assertEquals("Токен доступа отсутствует или недействителен!", exception.getMessage());
+        verify(jwtTokenProvider, never()).getAuthentication(anyString());
     }
 
     // Остальные команды (SEND, SUBSCRIBE, DISCONNECT) интерцептор не трогает:
@@ -142,7 +155,7 @@ class AuthChannelInterceptorTest {
         accessor.setDestination("/app/chats/2/messages");
         Message<?> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
         verifyNoInteractions(jwtTokenProvider);
@@ -154,7 +167,7 @@ class AuthChannelInterceptorTest {
     void messageWithoutStompHeadersPassesThrough() {
         Message<?> message = new GenericMessage<>(new byte[0], new HashMap<>());
 
-        Message<?> result = interceptor.preSend(message, null);
+        Message<?> result = interceptor.preSend(message, channel);
 
         Assertions.assertSame(message, result);
         verifyNoInteractions(jwtTokenProvider);

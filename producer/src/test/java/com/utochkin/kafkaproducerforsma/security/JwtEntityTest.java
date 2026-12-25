@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.security;
 
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.GrantedAuthority;
@@ -11,11 +11,11 @@ import java.util.List;
 /**
  * Представление пользователя для Spring Security: JwtEntity собирает
  * UserDetails из сущности БД.
- *
+ * <p>
  * Конвертация из сущности БД и набор флагов UserDetails проверяются
  * отдельно: JwtEntity.from вызывается только из JwtUserDetailsService,
  * поэтому иначе эти строки остались бы без теста.
- *
+ * <p>
  * Гарантия класса: в аутентификацию попадают те же поля, что и в БД, а роль
  * доходит до проверки доступа в неизменённом виде.
  */
