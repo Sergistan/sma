@@ -13,7 +13,7 @@ import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.ChatParticipant;
 import com.utochkin.kafkaproducerforsma.models.Message;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.ChatRepository;
 import com.utochkin.kafkaproducerforsma.repository.MessageRepository;
 import com.utochkin.kafkaproducerforsma.services.impl.MessageServiceImpl;
@@ -34,7 +34,7 @@ import static org.mockito.Mockito.*;
 /**
  * Правила работы с сообщениями: писать в чат может только активный участник,
  * а удалять и редактировать сообщение — только его автор.
- *
+ * <p>
  * Гарантия класса: чужая переписка не редактируется и не удаляется по
  * поддельному chatId из тела запроса — чат всегда берётся из пути назначения.
  */
@@ -537,14 +537,6 @@ class MessageServiceImplTest {
                 .createdAt(LocalDateTime.now())
                 .lastMessage("Последнее сообщение")
                 .participants(ChatFixtures.participants(user2))
-                .build();
-
-        Message message = Message.builder()
-                .id(1L)
-                .chat(chat)
-                .sentAt(LocalDateTime.now())
-                .text("Text")
-                .sender(user2)
                 .build();
 
         UpdateMessageRequest updateMessageRequest = UpdateMessageRequest.builder()

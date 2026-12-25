@@ -1,5 +1,6 @@
 package com.utochkin.kafkaproducerforsma.models;
 
+import com.utochkin.common.entity.User;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
@@ -39,7 +40,11 @@ public class Message implements Serializable {
 
     // Кто отправил сообщение (обратной коллекции в User нет: сообщения
     // читаются запросами репозиториев).
+    // Отправитель и чат — ленивые связи (@ManyToOne). В JSON сущность не
+    // отдаётся наружу (API работает с DTO), но @JsonIgnore страхует от
+    // случайной сериализации самой сущности.
     @ManyToOne
+    @JsonIgnore
     @JoinColumn (name = "sender_id")
     private User sender;
 

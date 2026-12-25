@@ -13,13 +13,12 @@ import com.utochkin.kafkaproducerforsma.mappers.MessageMapper;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.ChatParticipant;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.ChatRepository;
 import com.utochkin.kafkaproducerforsma.repository.MessageRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.security.AdminAccessChecker;
 import com.utochkin.kafkaproducerforsma.security.CurrentUserProvider;
-import com.utochkin.kafkaproducerforsma.security.SecurityUtils;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,7 +33,7 @@ import java.util.Optional;
 /**
  * Сервис чатов: создание, вступление/выход, история сообщений.
  * Чат — всегда между друзьями и максимум на двоих.
- *
+ * <p>
  * Правило «один чат на пару пользователей» держится на том, что выход из
  * чата не удаляет строку участия, а помечает её статусом LEFT:
  * - чат пары находится по всем строкам участия, включая вышедших, поэтому
@@ -82,7 +81,7 @@ public class ChatServiceImpl implements ChatService {
             throw new BadInputDataException("Нельзя создать чат с самим собой");
         }
 
-        String username = SecurityUtils.currentUsername();
+        String username = currentUserProvider.currentUser().getName();
 
         // Строки обоих участников блокируются SELECT FOR UPDATE в порядке
         // возрастания id (единый порядок обхода исключает взаимоблокировки):
@@ -151,7 +150,7 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public void deleteChatById(Long chatId) {
         Chat chat = requireChat(chatId);
-        if (participantByName(chat, SecurityUtils.currentUsername()).isEmpty()) {
+        if (participantByName(chat, currentUserProvider.currentUser().getName()).isEmpty()) {
             throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
         chatRepository.deleteById(chatId);
@@ -290,7 +289,7 @@ public class ChatServiceImpl implements ChatService {
     // чат существует, но доступ закрыт -> 403. Вышедший из чата (LEFT)
     // доступом к переписке не обладает — так же, как и посторонний.
     private void checkMembership(Long chatId) {
-        if (!chatRepository.isParticipant(chatId, SecurityUtils.currentUsername(), ParticipantStatus.ACTIVE)) {
+        if (!chatRepository.isParticipant(chatId, currentUserProvider.currentUser().getName(), ParticipantStatus.ACTIVE)) {
             if (!chatRepository.existsById(chatId)) {
                 throw new ChatNotFoundException();
             }
@@ -304,7 +303,7 @@ public class ChatServiceImpl implements ChatService {
     // происходить всегда.
     private Chat requireChatMember(Long chatId) throws ForbiddenException, ChatNotFoundException {
         Chat chat = requireChat(chatId);
-        String username = SecurityUtils.currentUsername();
+        String username = currentUserProvider.currentUser().getName();
         boolean activeMember = chat.getParticipants().stream()
                 .anyMatch(participant -> participant.getStatus() == ParticipantStatus.ACTIVE
                         && participant.getUser().getName().equals(username));

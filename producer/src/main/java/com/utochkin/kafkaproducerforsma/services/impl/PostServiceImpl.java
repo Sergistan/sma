@@ -1,13 +1,13 @@
 package com.utochkin.kafkaproducerforsma.services.impl;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.PostMapper;
 import com.utochkin.kafkaproducerforsma.models.Post;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.outbox.OutboxService;
 import com.utochkin.kafkaproducerforsma.repository.PostRepository;
 import com.utochkin.kafkaproducerforsma.security.AdminAccessChecker;
@@ -37,7 +37,7 @@ import java.util.List;
  * Presigned-ссылки на картинки не хранятся: они протухают, поэтому при
  * каждой выдаче поста генерируется свежая (подпись HMAC локальная, без
  * сетевого вызова — операция дешёвая).
- *
+ * <p>
  * Кэш обновляется и сбрасывается при возврате метода — до коммита:
  * откат транзакции после успешного метода оставил бы в Redis новое
  * значение до конца TTL (мизерная вероятность, задокументированная
@@ -185,7 +185,7 @@ public class PostServiceImpl implements PostService {
     private PostResponse publishPostEvent(User author, Post post) {
         String imageLink = presignedUrlOrNull(post.getImageName());
 
-        PostCreatedEvent event = postMapper.toEvent(post);
+        PostCreatedOrChangeEvent event = postMapper.toEvent(post);
         event.setImageLink(imageLink);
         outboxService.append(topicNotification, author.getId(), event);
 

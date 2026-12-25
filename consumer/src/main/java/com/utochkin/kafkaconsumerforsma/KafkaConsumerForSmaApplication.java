@@ -2,18 +2,26 @@ package com.utochkin.kafkaconsumerforsma;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Точка входа приложения-потребителя: слушает топик событий о постах
  * и рассылает email-уведомления подписчикам автора.
- *
- * @EnableScheduling — для уборки старых строк доставки
+ * <p>
+ * {@code @EnableScheduling} — для уборки старых строк доставки
  * (NotificationDeliveryCleanup).
+ * <p>
+ * {@code @EntityScan} — сущность пользователя лежит в общем модуле common (таблица
+ * users общая для producer'а и consumer'а), а она вне пакета этого
+ * приложения. Без явного указания пакета Hibernate её не увидит. Пакет
+ * указан полным списком: аннотация ОТКЛЮЧАЕТ обычное сканирование от
+ * корня приложения, поэтому свои сущности тоже нужно назвать.
  */
 @EnableKafka
 @EnableScheduling
+@EntityScan(basePackages = {"com.utochkin.kafkaconsumerforsma.models", "com.utochkin.common.entity"})
 @SpringBootApplication
 public class KafkaConsumerForSmaApplication {
 

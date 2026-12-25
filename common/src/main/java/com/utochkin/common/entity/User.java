@@ -1,4 +1,4 @@
-package com.utochkin.kafkaproducerforsma.models;
+package com.utochkin.common.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
@@ -14,6 +14,13 @@ import java.util.Set;
  * (posts/messages/chats) не заведены: посты и сообщения читаются запросами
  * репозиториев, общие чаты — через ChatRepository.findCommonChat.
  * Вспомогательные методы поддерживают стороны связей в согласованном виде.
+ * <p>
+ * Сущность живёт в общем модуле, потому что таблица users общая для обоих
+ * приложений: producer её меняет, consumer только читает (email'ы
+ * подписчиков автора). Одна копия сущности — одна правда о мэппинге
+ * колонок: раньше у приложений были свои копии, и они могли разойтись
+ * (у consumer'а, например, была длина role = 256, а у producer'а —
+ * значение по умолчанию).
  */
 @NoArgsConstructor
 @AllArgsConstructor
@@ -42,8 +49,9 @@ public class User implements Serializable {
     private String email;
 
     // Роль для авторизации; хранится строкой, чтобы enum можно было переименовать.
+    // Длина 256 — как в users.role (создано миграцией users.sql).
     @Enumerated(value = EnumType.STRING)
-    @Column(name = "role", nullable = false)
+    @Column(name = "role", nullable = false, length = 256)
     private Role role;
 
     // Друзья — симметричная связь ManyToMany через таблицу friends.

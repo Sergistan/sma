@@ -1,6 +1,6 @@
 package com.utochkin.kafkaproducerforsma.services;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
@@ -9,10 +9,9 @@ import com.utochkin.kafkaproducerforsma.exceptions.PostNotFoundException;
 import com.utochkin.kafkaproducerforsma.exceptions.StorageException;
 import com.utochkin.kafkaproducerforsma.mappers.PostMapper;
 import com.utochkin.kafkaproducerforsma.models.Post;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.PostRepository;
-import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.outbox.OutboxService;
 import com.utochkin.kafkaproducerforsma.security.AdminAccessChecker;
 import com.utochkin.kafkaproducerforsma.security.CurrentUserProvider;
@@ -49,7 +48,7 @@ import static org.mockito.Mockito.*;
 /**
  * Юнит-тесты сервиса постов: создание, правка и удаление, компенсация
  * картинок при откате и запись события в outbox.
- *
+ * <p>
  * Хранилище картинок подменяется моком ImageStorageService, поэтому ни один
  * тест не ходит в RustFS. Гарантия класса: пост и его картинка либо
  * сохраняются вместе, либо откат транзакции убирает загруженный файл.
@@ -63,8 +62,6 @@ class PostServiceImplTest {
     private PostMapper postMapper;
     @Mock
     private PostRepository postRepository;
-    @Mock
-    private UserRepository userRepository;
     @Mock
     private ImageStorageService imageStorageService;
     @Mock
@@ -81,7 +78,7 @@ class PostServiceImplTest {
     private Authentication authentication;
     @Mock
     private PageRequest pageRequest;
-    PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     private static final String IMAGE_NAME = "UUID + Date + picture_for_test.jpg";
     private static final String IMAGE_URL = "http://localhost:9000/images/UUID_Date_picture_for_test.jpg";
@@ -130,7 +127,7 @@ class PostServiceImplTest {
         post.setImageName(IMAGE_NAME);
         post.setUser(user);
 
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
                 .description("Новое описание")
@@ -188,7 +185,7 @@ class PostServiceImplTest {
         post.setImageName(null);
         post.setUser(user);
 
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
                 .description("Новое описание")
@@ -285,7 +282,7 @@ class PostServiceImplTest {
         when(currentUserProvider.currentUser()).thenReturn(user);
         when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
-        when(postMapper.toEvent(any(Post.class))).thenReturn(PostCreatedEvent.builder().build());
+        when(postMapper.toEvent(any(Post.class))).thenReturn(PostCreatedOrChangeEvent.builder().build());
         when(postMapper.toResponse(any(Post.class))).thenReturn(PostResponse.builder().build());
 
         TransactionSynchronizationManager.initSynchronization();
@@ -336,7 +333,7 @@ class PostServiceImplTest {
         when(currentUserProvider.currentUser()).thenReturn(user);
         when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
-        when(postMapper.toEvent(any(Post.class))).thenReturn(PostCreatedEvent.builder().build());
+        when(postMapper.toEvent(any(Post.class))).thenReturn(PostCreatedOrChangeEvent.builder().build());
         when(postMapper.toResponse(any(Post.class))).thenReturn(PostResponse.builder().build());
         doThrow(new StorageException("Не удалось удалить картинку из хранилища", new IOException("Соединение сброшено")))
                 .when(imageStorageService).deleteImage(IMAGE_NAME);
@@ -442,7 +439,7 @@ class PostServiceImplTest {
         when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
                 .description("Update description")
@@ -587,7 +584,7 @@ class PostServiceImplTest {
         when(imageStorageService.uploadImage(multipartFile)).thenReturn(IMAGE_NAME);
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
 
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
                 .description("Update description")
@@ -650,7 +647,7 @@ class PostServiceImplTest {
 
         when(imageStorageService.getPresignedUrl("UUID + Date + picture.jpg")).thenReturn(IMAGE_URL);
 
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
                 .description("Update description")
@@ -1029,12 +1026,6 @@ class PostServiceImplTest {
                 .id(1L)
                 .name("Sergey")
                 .role(Role.ROLE_USER)
-                .build();
-
-        User user2 = User.builder()
-                .id(2L)
-                .name("Tom")
-                .role(Role.ROLE_ADMIN)
                 .build();
 
         doReturn(user1.getName()).when(authentication).getName();

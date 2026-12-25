@@ -1,8 +1,7 @@
 package com.utochkin.kafkaproducerforsma.repository;
 
 
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,9 +19,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
     // Поиск по уникальному имени пользователя.
     Optional<User> findByName(String name);
 
-    // Существует ли пользователь с таким именем и ролью — проверка прав
-    // одним SQL-запросом, без загрузки сущностей и списков имён.
-    boolean existsByNameAndRole(String name, Role role);
+    // Существует ли пользователь с такой почтой — проверка уникальности
+    // email при регистрации одним SQL-запросом, без загрузки сущностей.
+    // Нужна, потому что users.email в БД объявлен UNIQUE: без проверки
+    // повторная регистрация с той же почтой роняла бы транзакцию
+    // (DataIntegrityViolationException -> 500 вместо 400).
+    boolean existsByEmail(String email);
 
     // Друзья пользователя постранично одним запросом через join к friends:
     // LIMIT/OFFSET и count считаются в БД, а не в памяти Java (пейджинг по

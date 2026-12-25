@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.services.interfaces;
 
 
 import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;

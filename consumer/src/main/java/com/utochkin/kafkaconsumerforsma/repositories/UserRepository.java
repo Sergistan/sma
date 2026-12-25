@@ -1,6 +1,6 @@
 package com.utochkin.kafkaconsumerforsma.repositories;
 
-import com.utochkin.kafkaconsumerforsma.models.User;
+import com.utochkin.common.entity.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;

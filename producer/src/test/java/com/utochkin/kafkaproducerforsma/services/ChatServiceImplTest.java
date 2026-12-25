@@ -14,8 +14,8 @@ import com.utochkin.kafkaproducerforsma.models.ChatParticipant;
 import com.utochkin.kafkaproducerforsma.models.ChatParticipantId;
 import com.utochkin.kafkaproducerforsma.models.Message;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.ChatRepository;
 import com.utochkin.kafkaproducerforsma.repository.MessageRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
@@ -29,8 +29,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,7 +42,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * Правила чатов: чат между двумя друзьями, не более одного чата на пару.
- *
+ * <p>
  * Главное правило, которое проверяет этот тест: выход из чата не удаляет
  * связь, а помечает её статусом LEFT. Поэтому чат пары находится всегда
  * (findCommonChat), а вернуться в него может только тот, кто его покинул.
@@ -68,17 +66,23 @@ class ChatServiceImplTest {
     private AdminAccessChecker adminAccessChecker;
     @Mock
     private CurrentUserProvider currentUserProvider;
-    @Mock
-    private SecurityContext securityContext;
-    @Mock
-    private Authentication authentication;
-    PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     // SecurityContextHolder — thread-local: контекст, оставленный после теста,
     // «протекает» в тесты, идущие позже в том же потоке. Чистим после каждого теста.
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+    }
+
+    // Текущий пользователь. Сервис спрашивает его у CurrentUserProvider —
+    // это единственный способ узнать «кто я» (провайдер берёт имя из
+    // security-контекста, а сущность — из БД). Поэтому в тесте достаточно
+    // подменить провайдер: сам контекст сервису больше не нужен.
+    // lenient(): не каждый вызов теста доходит до провайдера, а лишняя
+    // заглушка не должна ругаться Mockito.
+    private void authenticateAs(User user) {
+        lenient().when(currentUserProvider.currentUser()).thenReturn(user);
     }
 
     // Участник чата читает его данные: доступ проверяется по составу
@@ -114,9 +118,7 @@ class ChatServiceImplTest {
 
         ChatResponse chatResponse = new ChatResponse(1L, null, "Msg", List.of(user1.getId(), user2.getId()));
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
@@ -145,9 +147,7 @@ class ChatServiceImplTest {
                 .lastMessage("Msg")
                 .build();
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
@@ -177,9 +177,7 @@ class ChatServiceImplTest {
         chat.addParticipant(user1, ParticipantStatus.LEFT);
         chat.addParticipant(user2);
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
@@ -213,9 +211,7 @@ class ChatServiceImplTest {
 
         CreateChatRequest request = new CreateChatRequest(user1.getId(), user2.getId());
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         // Метод createChat блокирует строки участников в порядке возрастания id.
         when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
@@ -252,9 +248,7 @@ class ChatServiceImplTest {
         CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
 
         // Текущий пользователь — второй участник (его id больше).
-        doReturn(user2.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user2);
 
         when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
         when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
@@ -291,9 +285,7 @@ class ChatServiceImplTest {
         user1.addFriend(user2);
         user2.addFriend(user1);
 
-        doReturn(user3.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user3);
 
         when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
         when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
@@ -319,9 +311,7 @@ class ChatServiceImplTest {
 
         CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
         when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
@@ -366,9 +356,7 @@ class ChatServiceImplTest {
 
         CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
         when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
@@ -407,9 +395,7 @@ class ChatServiceImplTest {
 
         CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
         when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
@@ -456,9 +442,7 @@ class ChatServiceImplTest {
         user1.addFriend(user2);
         user2.addFriend(user1);
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
@@ -499,9 +483,7 @@ class ChatServiceImplTest {
         user1.addFriend(user2);
         user2.addFriend(user1);
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
@@ -532,9 +514,7 @@ class ChatServiceImplTest {
         chat.addParticipant(user1, ParticipantStatus.LEFT);
         chat.addParticipant(user2);
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
 
         when(chatRepository.findById(chat.getId())).thenReturn(Optional.of(chat));
 
@@ -629,15 +609,6 @@ class ChatServiceImplTest {
     // чат покинул, — иначе у пары появился бы второй чат.
     @Test
     void joinChatForeignUserForbidden() {
-        User user1 = User.builder()
-                .id(1L)
-                .name("Sergey")
-                .password(passwordEncoder.encode("111"))
-                .email("sergistan.utochkin@yandex.ru")
-                .role(Role.ROLE_USER)
-                .friends(new HashSet<>())
-                .build();
-
         User user2 = User.builder()
                 .id(2L)
                 .name("Ilya")
@@ -981,9 +952,7 @@ class ChatServiceImplTest {
                 .build();
         chat.addParticipant(user1);
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
         when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(true);
 
         when(messageRepository.getLastMessageFromChat(chat.getId())).thenReturn(chat.getLastMessage());
@@ -1011,9 +980,7 @@ class ChatServiceImplTest {
                 .build();
         chat.addParticipant(user2);
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
         when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(false);
         when(chatRepository.existsById(chat.getId())).thenReturn(true);
 
@@ -1024,10 +991,14 @@ class ChatServiceImplTest {
     // ответы клиенту.
     @Test
     void getLastMessageChatNotFound() {
-        doReturn("Sergey").when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
-        when(chatRepository.isParticipant(1L, "Sergey", ParticipantStatus.ACTIVE)).thenReturn(false);
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .role(Role.ROLE_USER)
+                .build();
+
+        authenticateAs(user1);
+        when(chatRepository.isParticipant(1L, user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(false);
         when(chatRepository.existsById(1L)).thenReturn(false);
 
         Assertions.assertThrows(ChatNotFoundException.class, () -> chatService.getLastMessage(1L));
@@ -1062,9 +1033,7 @@ class ChatServiceImplTest {
         MessageResponse msg1Dto = new MessageResponse(1L, 1L, "1 MSG", msg1.getSender().getName(), msg1.getSentAt());
         MessageResponse msg2Dto = new MessageResponse(2L, 1L, "2 MSG", msg2.getSender().getName(), msg2.getSentAt());
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
         when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(true);
 
         List<Message> history = List.of(msg1, msg2);
@@ -1096,9 +1065,7 @@ class ChatServiceImplTest {
                 .build();
         chat.addParticipant(user2);
 
-        doReturn(user1.getName()).when(authentication).getName();
-        doReturn(authentication).when(securityContext).getAuthentication();
-        SecurityContextHolder.setContext(securityContext);
+        authenticateAs(user1);
         when(chatRepository.isParticipant(chat.getId(), user1.getName(), ParticipantStatus.ACTIVE)).thenReturn(false);
         when(chatRepository.existsById(chat.getId())).thenReturn(true);
 

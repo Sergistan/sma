@@ -1,6 +1,6 @@
 package com.utochkin.kafkaconsumerforsma.repositories;
 
-import com.utochkin.kafkaconsumerforsma.models.User;
+import com.utochkin.common.entity.User;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -17,17 +17,17 @@ import java.util.List;
 /**
  * Тесты JPQL-проекции findFollowerEmails на настоящем PostgreSQL
  * (Testcontainers).
- *
+ * <p>
  * Запрос отдаёт только email'ы подписчиков одним запросом — без загрузки
  * сущностей User и без ленивой инициализации коллекции followers. Моками
  * такую форму запроса не проверить: проверять тут нечего, кроме реального
  * SQL и его плана, поэтому тесты идут на живой PostgreSQL тем же способом,
  * что и producer-овский OutboxMessageRepositoryTest.
- *
+ * <p>
  * Фикстуры (initscript.sql): пользователь 1 (Sergey) и 2 (Ilya), подписчик
  * user1 -> user2, то есть у пользователя 1 один подписчик с email
  * dzaga73i98@gmail.com.
- *
+ * <p>
  * Гарантия класса: рассылка получает адреса одним запросом и без единой
  * загрузки сущности User — коллекция подписчиков остаётся
  * неинициализированной, а лишних запросов (N+1) не возникает.

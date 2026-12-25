@@ -1,5 +1,6 @@
 package com.utochkin.kafkaproducerforsma.models;
 
+import com.utochkin.common.entity.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
@@ -21,7 +22,7 @@ import java.time.LocalDateTime;
 
 /**
  * Участие пользователя в чате (строка таблицы users_chats).
- *
+ * <p>
  * Строка участия не удаляется при выходе из чата — ей ставится статус LEFT.
  * Это и есть механизм, который держит правило «между двумя пользователями
  * существует не более одного чата»: поиск чата пары (ChatRepository

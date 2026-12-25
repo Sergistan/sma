@@ -1,5 +1,6 @@
 package com.utochkin.kafkaproducerforsma.models;
 
+import com.utochkin.common.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
 import org.springframework.format.annotation.DateTimeFormat;

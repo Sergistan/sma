@@ -1,6 +1,6 @@
 package com.utochkin.kafkaconsumerforsma.listener;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaconsumerforsma.services.interfaces.PostService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -35,7 +35,7 @@ public class PostNotificationListener {
             idIsGroup = false,
             groupId = "${spring.kafka.consumer.group-id}",
             topics = "${sma.kafka.topic-notification-user}")
-    public void handlePostNotification(ConsumerRecord<Long, PostCreatedEvent> record) {
+    public void handlePostNotification(ConsumerRecord<Long, PostCreatedOrChangeEvent> record) {
         // Ключ записи record.key() — это id автора поста (продюсер шлёт его
         // ключом сообщения).
         log.info("Получено уведомление о посте: authorId = {}, partition = {}, offset = {}",

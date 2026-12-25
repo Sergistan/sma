@@ -7,8 +7,8 @@ import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.exceptions.UserNotFoundException;
 import com.utochkin.kafkaproducerforsma.mappers.UserMapper;
 import com.utochkin.kafkaproducerforsma.models.Chat;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.repository.ChatRepository;
 import com.utochkin.kafkaproducerforsma.repository.UserRepository;
 import com.utochkin.kafkaproducerforsma.security.AdminAccessChecker;
@@ -25,8 +25,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
@@ -38,7 +36,7 @@ import static org.mockito.Mockito.*;
 /**
  * Правила дружбы и подписок: заявки, их принятие и отклонение, отписка
  * и удаление друга.
- *
+ * <p>
  * Гарантия класса: операции над парой пользователей выполняются атомарно
  * (строки пары блокируются), а побочные эффекты — разрыв дружбы, отмена
  * заявки, удаление общего чата — происходят только там, где это предусмотрено
@@ -55,10 +53,6 @@ class UserServiceImplTest {
     private ChatRepository chatRepository;
     @Mock
     private UserMapper userMapper;
-    @Mock
-    private SecurityContext securityContext;
-    @Mock
-    private Authentication authentication;
     @Mock
     private ApplicationEventPublisher eventPublisher;
     @Mock
@@ -777,6 +771,73 @@ class UserServiceImplTest {
         Assertions.assertFalse(user2.getFriends().contains(user1));
         Assertions.assertFalse(user2.getFollowers().contains(user1));
         Assertions.assertTrue(user1.getFollowers().contains(user2));
+    }
+
+    // Оба способа разорвать связь — удаление друга и отписка — оставляют
+    // ОДНО и то же состояние подписок: инициатор перестаёт подписываться на
+    // другого, а второй остаётся подписчиком инициатора. Правило одно для
+    // обоих действий, иначе «друг удалён» и «отписался» расходились бы.
+    @Test
+    void deleteFriendAndUnfollowLeaveSameSubscriptionState() {
+        // Пара друзей с взаимными подписками.
+        User[] pair = friendsWithMutualFollowers();
+
+        when(currentUserProvider.currentUser()).thenReturn(pair[0]);
+        when(userRepository.findByIdForUpdate(pair[0].getId())).thenReturn(Optional.of(pair[0]));
+        when(userRepository.findByIdForUpdate(pair[1].getId())).thenReturn(Optional.of(pair[1]));
+        when(chatRepository.findCommonChat(pair[0].getId(), pair[1].getId())).thenReturn(Optional.empty());
+
+        userService.deleteFriend(pair[1].getId());
+
+        Assertions.assertFalse(pair[0].getFriends().contains(pair[1]), "Дружба должна быть разорвана");
+        Assertions.assertFalse(pair[1].getFollowers().contains(pair[0]),
+                "Инициатор больше не подписан на другого");
+        Assertions.assertTrue(pair[0].getFollowers().contains(pair[1]),
+                "Второй остаётся подписчиком инициатора");
+
+        // Та же операция через отписку: состояние подписок должно совпасть.
+        User[] pair2 = friendsWithMutualFollowers();
+
+        when(currentUserProvider.currentUser()).thenReturn(pair2[0]);
+        when(userRepository.findByIdForUpdate(pair2[0].getId())).thenReturn(Optional.of(pair2[0]));
+        when(userRepository.findByIdForUpdate(pair2[1].getId())).thenReturn(Optional.of(pair2[1]));
+        when(chatRepository.findCommonChat(pair2[0].getId(), pair2[1].getId())).thenReturn(Optional.empty());
+
+        userService.unfollowUser(pair2[1].getId());
+
+        Assertions.assertFalse(pair2[0].getFriends().contains(pair2[1]), "Дружба должна быть разорвана");
+        Assertions.assertFalse(pair2[1].getFollowers().contains(pair2[0]),
+                "Инициатор больше не подписан на другого");
+        Assertions.assertTrue(pair2[0].getFollowers().contains(pair2[1]),
+                "Второй остаётся подписчиком инициатора");
+    }
+
+    // Пара друзей с взаимными подписками: fresh-объекты, чтобы состояния
+    // двух операций не влияли друг на друга.
+    private User[] friendsWithMutualFollowers() {
+        User initiator = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .followers(new HashSet<>())
+                .friendRequests(new HashSet<>())
+                .build();
+
+        User other = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .followers(new HashSet<>())
+                .friendRequests(new HashSet<>())
+                .build();
+
+        initiator.addFriend(other);
+        other.addFriend(initiator);
+        initiator.addFollower(other);
+        other.addFollower(initiator);
+        return new User[]{initiator, other};
     }
 
     // Удаление друга удаляет их общий чат: публикуется FriendDeletedEvent,

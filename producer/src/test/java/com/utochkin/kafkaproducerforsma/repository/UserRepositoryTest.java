@@ -1,7 +1,7 @@
 package com.utochkin.kafkaproducerforsma.repository;
 
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,10 +18,10 @@ import java.util.Optional;
 
 /**
  * Интеграционные тесты репозитория пользователей на настоящем postgres.
- *
+ * <p>
  * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
  * схему Liquibase — тесты не зависят от содержимого локальной БД.
- *
+ * <p>
  * Проверяются гарантии выборки: поиск по имени, проверка существования
  * пары «имя + роль» и постраничная выдача друзей и подписчиков с общим
  * количеством записей.
@@ -32,7 +32,7 @@ import java.util.Optional;
 class UserRepositoryTest {
     @Autowired
     private UserRepository userRepository;
-    PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     // Поиск пользователя по имени: сохранённый пользователь находится
     // запросом findByName, который зовут сервисы профиля и чатов.
@@ -48,7 +48,7 @@ class UserRepositoryTest {
 
         User savedUser = userRepository.save(user);
 
-        User userFromRepository = userRepository.findByName("Sergey").get();
+        User userFromRepository = userRepository.findByName("Sergey").orElseThrow();
         Assertions.assertEquals(userFromRepository, savedUser);
     }
 
@@ -60,10 +60,12 @@ class UserRepositoryTest {
     }
 
 
-    // Существует ли пользователь с именем и ролью: один запрос exists
-    // отвечает на вопрос о наличии администратора без загрузки сущности.
+    // Существует ли пользователь с такой почтой: один запрос exists отвечает
+    // на вопрос о занятости email при регистрации. Сравнение идёт по
+    // приведённому виду (нижний регистр) — почта нормализуется при
+    // регистрации, поэтому в БД она всегда хранится в одном регистре.
     @Test
-    void existsByNameAndRole() {
+    void existsByEmail() {
         User userAdmin = User.builder()
                 .id(4L)
                 .name("Tom")
@@ -74,23 +76,9 @@ class UserRepositoryTest {
 
         userRepository.save(userAdmin);
 
-        Assertions.assertTrue(userRepository.existsByNameAndRole("Tom", Role.ROLE_ADMIN));
-        // Тот же пользователь, но другая роль.
-        Assertions.assertFalse(userRepository.existsByNameAndRole("Tom", Role.ROLE_USER));
-        // Роль совпадает, но имя нет.
-        Assertions.assertFalse(userRepository.existsByNameAndRole("Kate", Role.ROLE_ADMIN));
-    }
-
-    // Администраторов нет -> false: проверка прав не должна давать true по
-    // умолчанию, иначе любой пользователь стал бы админом.
-    @Test
-    void existsByNameAndRoleWhenNoAdmins() {
-        Optional<User> user = userRepository.findByName("Tom");
-        if (user.isPresent()) {
-            userRepository.delete(user.get());
-        }
-
-        Assertions.assertFalse(userRepository.existsByNameAndRole("Tom", Role.ROLE_ADMIN));
+        Assertions.assertTrue(userRepository.existsByEmail("tom@ya.com"));
+        // Свободная почта.
+        Assertions.assertFalse(userRepository.existsByEmail("free@ya.com"));
     }
 
     // Друзья пользователя постранично: страницы по одному, сортировка по id.
