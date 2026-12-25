@@ -5,6 +5,9 @@ import com.utochkin.kafkaconsumerforsma.models.User;
 import com.utochkin.kafkaconsumerforsma.services.interfaces.PostService;
 import com.utochkin.kafkaconsumerforsma.utils.BaseSpringTestFull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.springframework.kafka.support.serializer.JsonSerializer;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -15,14 +18,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
+import org.springframework.kafka.core.DefaultKafkaProducerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.MessageListenerContainer;
+import org.springframework.kafka.test.utils.KafkaTestUtils;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.mockito.Mockito.any;
@@ -33,7 +41,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
- * Интеграционные тесты (testcontainers): сообщение реально проходит через
+ * Интеграционные тесты (Testcontainers): сообщение реально проходит через
  * Kafka и попадает в листенер. Тесты без DLT вызывают handlePostNotification
  * вручную (auto-startup=false); DLT-тесты стартуют контейнер «post-notification»
  * из реестра и читают мёртвую очередь.
@@ -79,12 +87,12 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        // createdAt — целая минута: формат PostCreatedEvent "yyyy-MM-dd HH:mm"
+        // Поле createdAt — целая минута: формат PostCreatedEvent "yyyy-MM-dd HH:mm"
         // обрезает секунды, иначе объект после круга через Kafka не равен исходному.
         PostCreatedEvent postDto = PostCreatedEvent.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName("uuid <date> picture.jpg")
                 .imageLink("http://localhost:9000/images/uuid_date_picture.jpg")
                 .createdAt(LocalDateTime.of(2024, 3, 19, 16, 58))
@@ -125,8 +133,8 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
     void duplicateDeliveryIsSkippedQuietly() {
         PostCreatedEvent postDto = PostCreatedEvent.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .authorName("Sergey")
                 .eventId("duplicate-delivery-integration-1")
                 .build();
@@ -204,7 +212,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
                 .eventId("listener-failure-retry-1")
                 .build();
         // Постоянный сбой обработки: ретраи не помогут, после 4 попыток — DLT.
-        doThrow(new RuntimeException("временный сбой обработки")).when(postService).notifySubscribersAboutPost(eq(777L), any(PostCreatedEvent.class));
+        doThrow(new RuntimeException("Временный сбой обработки")).when(postService).notifySubscribersAboutPost(eq(777L), any(PostCreatedEvent.class));
 
         MessageListenerContainer container = listenerRegistry.getListenerContainer("post-notification");
         Assertions.assertNotNull(container);
@@ -223,5 +231,67 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
         } finally {
             container.stop();
         }
+    }
+
+    // Запись с ключом, который не является Long (id автора), раньше
+    // исчезала молча: DLT-продюсер сериализовал ключ LongSerializer'ом,
+    // получал byte[] и падал с ClassCastException — публикация не
+    // удавалась, а запись считалась обработанной. Теперь ключ сохраняется
+    // как есть, и запись видна в DLT.
+    @Test
+    @Order(5)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void recordWithBrokenKeyReachesDlt() throws Exception {
+        PostCreatedEvent event = PostCreatedEvent.builder()
+                .id(1L)
+                .description("description")
+                .message("message")
+                .authorName("Sergey")
+                .eventId("broken-key-1")
+                .build();
+        byte[] brokenKey = "not-a-number".getBytes(StandardCharsets.UTF_8);
+
+        MessageListenerContainer container = listenerRegistry.getListenerContainer("post-notification");
+        Assertions.assertNotNull(container);
+        container.start();
+        try {
+            // Отдельный продюсер: ключ не Long, а сырые байты.
+            Map<String, Object> props = KafkaTestUtils.producerProps(bootstrapServers());
+            props.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, ByteArraySerializer.class);
+            props.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, JsonSerializer.class);
+            DefaultKafkaProducerFactory<byte[], Object> brokenKeyProducerFactory =
+                    new DefaultKafkaProducerFactory<>(props);
+            try {
+                new KafkaTemplate<>(brokenKeyProducerFactory)
+                        .send("topic-notification-user", brokenKey, event).get(10, TimeUnit.SECONDS);
+            } finally {
+                // Продюсер создан вручную (не Spring-бин) — закрывает его тест.
+                brokenKeyProducerFactory.destroy();
+            }
+
+            ConsumerRecord<byte[], byte[]> deadLetter = readDltMessageWithKey("topic-notification-user.DLT", brokenKey);
+
+            Assertions.assertArrayEquals(brokenKey, deadLetter.key(), "Битый ключ должен сохраниться как есть");
+            Assertions.assertNotNull(deadLetter.value());
+            Assertions.assertTrue(deadLetter.value().length > 0);
+        } finally {
+            container.stop();
+        }
+    }
+
+    // Группа потребителя — из конфига (spring.kafka.consumer.group-id), а
+    // не id контейнера: раньше Spring молча использовал id как group.id,
+    // и настройка из конфига не действовала (а переименование id тихо
+    // сбрасывало бы смещения группы).
+    @Test
+    @Order(6)
+    void listenerUsesConfiguredConsumerGroup() {
+        MessageListenerContainer container = listenerRegistry.getListenerContainer("post-notification");
+        Assertions.assertNotNull(container);
+        String groupId = container.getContainerProperties().getGroupId();
+        Assertions.assertNotEquals("post-notification", groupId,
+                "ID контейнера не должен становиться именем группы");
+        Assertions.assertEquals("test-group", groupId,
+                "Группа должна совпадать с spring.kafka.consumer.group-id");
     }
 }

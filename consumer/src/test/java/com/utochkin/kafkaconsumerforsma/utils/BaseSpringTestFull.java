@@ -4,6 +4,7 @@ import com.utochkin.common.dto.PostCreatedEvent;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.LongDeserializer;
@@ -26,6 +27,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -91,9 +93,35 @@ public class BaseSpringTestFull {
         }
     }
 
+    // Читает из DLT запись с ЗАДАННЫМ ключом: у «ядовитой» записи с битым
+    // ключом LongDeserializer ключ не разобрал бы, поэтому и здесь ключ
+    // читается сырыми байтами. Записей в DLT накапливается несколько (по
+    // одной на тест), поэтому перебираем их, пока нужная не найдётся.
+    protected ConsumerRecord<byte[], byte[]> readDltMessageWithKey(String dltTopic, byte[] expectedKey) {
+        String group = "dlt-inspector-" + UUID.randomUUID();
+        Map<String, Object> props = KafkaTestUtils.consumerProps(kafkaContainer.getBootstrapServers(), group, "true");
+        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (Consumer<byte[], byte[]> dltConsumer = new DefaultKafkaConsumerFactory<>(
+                props, new ByteArrayDeserializer(), new ByteArrayDeserializer()).createConsumer()) {
+            dltConsumer.subscribe(List.of(dltTopic));
+            long deadline = System.currentTimeMillis() + 30_000;
+            while (System.currentTimeMillis() < deadline) {
+                ConsumerRecords<byte[], byte[]> records = dltConsumer.poll(Duration.ofSeconds(1));
+                for (ConsumerRecord<byte[], byte[]> record : records) {
+                    if (Arrays.equals(record.key(), expectedKey)) {
+                        return record;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("В DLT не найдена запись с ожидаемым ключом: " + dltTopic);
+    }
+
+    // Гарантия того, что и стандартная автоконфигурация Spring Boot, и
+    // настройки отдельных producer/consumer используют один и тот же
+    // тестовый Kafka-кластер; заодно готовятся клиенты тестов.
     @DynamicPropertySource
     static void kafkaProperties(DynamicPropertyRegistry registry) {
-        // Гарантия того, что и стандартная автоконфигурация Spring Boot, и настройки отдельных producer/consumer будут использовать один и тот же тестовый Kafka-кластер.
         registry.add("spring.kafka.bootstrap-servers", kafkaContainer::getBootstrapServers);
         registry.add("spring.kafka.consumer.bootstrap-servers", kafkaContainer::getBootstrapServers);
         registry.add("spring.kafka.producer.bootstrap-servers", kafkaContainer::getBootstrapServers);
@@ -103,6 +131,9 @@ public class BaseSpringTestFull {
         dltInspectorGroup = "dlt-inspector-" + UUID.randomUUID();
     }
 
+    // Готовит продюсер тестов: ключ сериализуется LongSerializer'ом (id
+    // автора), значение — JsonSerializer'ом (PostCreatedEvent), поэтому
+    // тест пишет в топик ровно то, что ждёт потребитель.
     static private KafkaTemplate<Long, Object> prepareKafkaTemplate() {
         Map<String, Object> producerProps = KafkaTestUtils.producerProps(kafkaContainer.getBootstrapServers());
         producerProps.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, LongSerializer.class);
@@ -121,6 +152,9 @@ public class BaseSpringTestFull {
         return new KafkaTemplate<>(kafkaProducerFactory);
     }
 
+    // Готовит потребителя тестов: ключ читается LongDeserializer'ом, значение
+    // — JsonDeserializer'ом PostCreatedEvent, то есть тест видит те же
+    // объекты, что и настоящий листенер consumer'а.
     static private Consumer<Long, PostCreatedEvent> prepareConsumer() {
         // Имя группы уникально на каждый запуск: в группе не остаются offset'ы
         // прошлых прогонов, поэтому тест всегда читает свежие записи.
@@ -147,7 +181,16 @@ public class BaseSpringTestFull {
         }
     }
 
+    // Публикация события в топик уведомлений: ключ — id автора, значение —
+    // PostCreatedEvent. Отправка синхронная, чтобы тест сразу читал то,
+    // что реально легло в брокер.
     public void send(PostCreatedEvent post, Long userId) {
         kafkaTemplate.send("topic-notification-user", userId, post);
+    }
+
+    // Адрес брокера для тестов, которым нужен свой клиент Kafka: контейнер
+    // живёт в этом пакете, наружу поле не выставляется.
+    protected String bootstrapServers() {
+        return kafkaContainer.getBootstrapServers();
     }
 }
