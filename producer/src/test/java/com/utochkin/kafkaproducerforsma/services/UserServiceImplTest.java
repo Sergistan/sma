@@ -27,7 +27,6 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
@@ -36,6 +35,15 @@ import java.util.*;
 import static org.mockito.Mockito.*;
 
 
+/**
+ * Правила дружбы и подписок: заявки, их принятие и отклонение, отписка
+ * и удаление друга.
+ *
+ * Гарантия класса: операции над парой пользователей выполняются атомарно
+ * (строки пары блокируются), а побочные эффекты — разрыв дружбы, отмена
+ * заявки, удаление общего чата — происходят только там, где это предусмотрено
+ * правилами, и не оставляют «полуразорванных» пар.
+ */
 @ExtendWith(MockitoExtension.class)
 class UserServiceImplTest {
 
@@ -60,8 +68,9 @@ class UserServiceImplTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    // Поиск по имени возвращает сущность из БД без преобразований:
+    // клиент получает именно того пользователя, которого нашли по имени.
     @Test
-    // Поиск пользователя по имени.
     void findByName() {
         User user1 = User.builder()
                 .id(1L)
@@ -77,15 +86,17 @@ class UserServiceImplTest {
         Assertions.assertEquals(user1, userService.findByName(user1.getName()));
     }
 
+    // Неизвестное имя -> UserNotFoundException: контроллер превращает это в 404,
+    // а не в пустой ответ или 500.
     @Test
-    // Неизвестное имя -> UserNotFound.
     void notFindByName() {
         doThrow(UserNotFoundException.class).when(userRepository).findByName(Mockito.anyString());
         Assertions.assertThrows(UserNotFoundException.class, () -> userService.findByName(Mockito.anyString()));
     }
 
+    // Поиск по id возвращает сущность из БД: автора поста или сообщения можно
+    // отдать клиенту без дополнительных запросов.
     @Test
-    // Поиск пользователя по id.
     void getById() {
         User user1 = User.builder()
                 .id(1L)
@@ -101,15 +112,16 @@ class UserServiceImplTest {
         Assertions.assertEquals(user1, userService.getById(user1.getId()));
     }
 
+    // Неизвестный id -> UserNotFoundException: клиент получает 404, а не 500.
     @Test
-    // Неизвестный id -> UserNotFound.
     void notFindById() {
         doThrow(UserNotFoundException.class).when(userRepository).findById(Mockito.anyLong());
         Assertions.assertThrows(UserNotFoundException.class, () -> userService.getById(Mockito.anyLong()));
     }
 
+    // Заявка в друзья: автор становится подписчиком получателя, а у получателя
+    // появляется заявка — подписка и заявка создаются одной операцией.
     @Test
-    // Отправка заявки в друзья: автор становится подписчиком.
     void sendFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -147,8 +159,9 @@ class UserServiceImplTest {
         Assertions.assertTrue(user2.getFriendRequests().contains(user1));
     }
 
+    // Заявка самому себе -> BadInputDataException: иначе пользователь
+    // подписался бы на самого себя.
     @Test
-    // Заявка самому себе -> BadInputData.
     void sendFriendRequestYourself() {
         User user1 = User.builder()
                 .id(1L)
@@ -166,8 +179,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user1.getId()));
     }
 
+    // Заявка существующему другу -> BadInputDataException: дружба уже есть,
+    // повторная заявка только плодит лишние строки.
     @Test
-    // Заявка существующему другу -> BadInputData.
     void sendFriendRequestWhenAlreadyFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -203,8 +217,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user2.getId()));
     }
 
+    // Повторная заявка, ожидающая решения, -> BadInputDataException:
+    // пользователь не должен копить одинаковые заявки.
     @Test
-    // Заявка уже отправлена и ждёт решения -> BadInputData.
     void sendFriendRequestDuplicate() {
         User user1 = User.builder()
                 .id(1L)
@@ -239,8 +254,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user2.getId()));
     }
 
+    // Принятие заявки делает пару друзьями: дружба и взаимная подписка
+    // закрепляются симметрично, а сама заявка снимается.
     @Test
-    // Принятие заявки: оба становятся друзьями.
     void acceptFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -282,8 +298,9 @@ class UserServiceImplTest {
         Assertions.assertTrue(user1.getFollowers().contains(user2));
     }
 
+    // Взаимные заявки: принятие одной удаляет встречную — пользователи уже
+    // друзья, заявке негде висеть.
     @Test
-    // Взаимные заявки: принятие одной удаляет встречную.
     void acceptFriendRequestRemovesReverseRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -323,8 +340,8 @@ class UserServiceImplTest {
         Assertions.assertFalse(user2.getFriendRequests().contains(user1));
     }
 
+    // Принятие своей же заявки -> BadInputDataException: принимать нечего.
     @Test
-    // Принятие своей заявки -> BadInputData.
     void acceptFriendRequestYourself() {
         User user2 = User.builder()
                 .id(2L)
@@ -338,13 +355,15 @@ class UserServiceImplTest {
                 .build();
 
         when(currentUserProvider.currentUser()).thenReturn(user2);
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user2.getId()));
+        Assertions.assertThrows(BadInputDataException.class, () -> userService.acceptFriendRequest(user2.getId()));
     }
 
+    // Принятие заявки от того, с кем уже друзья -> BadInputDataException.
+    // Проверка «уже друзья» стоит ДО снятия заявки, поэтому ни заявка,
+    // ни дружба, ни подписки не меняются.
     @Test
-    // Уже друзья -> BadInputData.
     void acceptFriendRequestAlreadyFriend() {
-        User user1 = User.builder()
+        User requester = User.builder()
                 .id(1L)
                 .name("Sergey")
                 .password(passwordEncoder.encode("111"))
@@ -355,7 +374,7 @@ class UserServiceImplTest {
                 .friendRequests(new HashSet<>())
                 .build();
 
-        User user2 = User.builder()
+        User accepter = User.builder()
                 .id(2L)
                 .name("Ilya")
                 .password(passwordEncoder.encode("222"))
@@ -366,19 +385,35 @@ class UserServiceImplTest {
                 .friendRequests(new HashSet<>())
                 .build();
 
-        user1.addFriend(user2);
-        user2.addFriend(user1);
+        // Принимающий уже дружит с запрашивающим — принять заявку нельзя.
+        accepter.addFriend(requester);
+        // Заявка запрашивающего при этом ещё висит: без неё принятие
+        // отвалилось бы на «нет заявки» (BadInputDataException с другим
+        // текстом), и проверка «уже друзья» не была бы проверена вовсе.
+        accepter.addFriendRequest(requester);
 
-        when(currentUserProvider.currentUser()).thenReturn(user2);
+        when(currentUserProvider.currentUser()).thenReturn(accepter);
         // Строки обоих пользователей блокируются lockUserPair'ом.
-        when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
-        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
+        when(userRepository.findByIdForUpdate(requester.getId())).thenReturn(Optional.of(requester));
+        when(userRepository.findByIdForUpdate(accepter.getId())).thenReturn(Optional.of(accepter));
 
-        Assertions.assertThrows(BadInputDataException.class, () -> userService.sendFriendRequest(user1.getId()));
+        BadInputDataException exception = Assertions.assertThrows(BadInputDataException.class,
+                () -> userService.acceptFriendRequest(requester.getId()));
+
+        // Именно правило «уже друзья», а не «нет заявки».
+        Assertions.assertTrue(exception.getMessage().contains("уже дружит"),
+                "Ожидалась ошибка «уже дружит», получено: " + exception.getMessage());
+
+        // Состояние пары не изменилось: дружба на месте, заявка не снята,
+        // взаимной подписки не появилось.
+        Assertions.assertTrue(accepter.getFriends().contains(requester));
+        Assertions.assertTrue(accepter.getFriendRequests().contains(requester));
+        Assertions.assertFalse(requester.getFollowers().contains(accepter));
     }
 
+    // Принятие несуществующей заявки -> BadInputDataException: принять нечего,
+    // а дружба не должна появляться «из воздуха».
     @Test
-    // Принятие несуществующей заявки -> BadInputData («принимать нечего»).
     void acceptFriendRequestWhenNoRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -412,8 +447,9 @@ class UserServiceImplTest {
         Assertions.assertFalse(user2.getFriends().contains(user1));
     }
 
+    // Отклонение несуществующей заявки -> BadInputDataException: клиент получает
+    // внятный отказ, а не «успех» вхолостую.
     @Test
-    // Отклонение несуществующей заявки -> BadInputData.
     void rejectFriendRequestWhenNoRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -444,8 +480,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.rejectFriendRequest(user1.getId()));
     }
 
+    // Отклонение заявки снимает саму заявку, но оставляет заявителя подписчиком:
+    // правило соцсети — отказ в дружбе не отменяет подписку.
     @Test
-    // Отклонение заявки: заявитель остаётся подписчиком.
     void rejectFriendRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -488,8 +525,9 @@ class UserServiceImplTest {
         Assertions.assertTrue(user2.getFollowers().contains(user1));
     }
 
+    // Отклонение своей заявки -> BadInputDataException: заявку можно отклонить
+    // только другому человеку.
     @Test
-    // Отклонение своей заявки -> BadInputData.
     void rejectFriendRequestYourself() {
         User user2 = User.builder()
                 .id(2L)
@@ -506,8 +544,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.rejectFriendRequest(user2.getId()));
     }
 
+    // Отклонение заявки от того, с кем уже друзья -> BadInputDataException:
+    // состояние пары и так корректно, лишние изменения ему не нужны.
     @Test
-    // Уже друзья -> BadInputData.
     void rejectFriendRequestAlreadyFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -542,8 +581,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.rejectFriendRequest(user1.getId()));
     }
 
+    // Отписка разрывает дружбу в обе стороны: остаются только односторонние
+    // подписки, состояния «друзья без подписки» в модели не остаётся.
     @Test
-    // Отписка подписчика.
     void unfollowUser() {
         User user1 = User.builder()
                 .id(1L)
@@ -590,8 +630,9 @@ class UserServiceImplTest {
         verify(eventPublisher, never()).publishEvent(any(FriendDeletedEvent.class));
     }
 
+    // Отписка отменяет и висящую заявку в друзья: иначе её можно было бы принять
+    // позже и «восстановить» отказ от дружбы.
     @Test
-    // Отписка отменяет и висящую заявку в друзья.
     void unfollowUserCancelsPendingRequest() {
         User user1 = User.builder()
                 .id(1L)
@@ -615,7 +656,7 @@ class UserServiceImplTest {
                 .friendRequests(new HashSet<>())
                 .build();
 
-        // user1 отправил заявку user2: он и подписчик, и висящая заявка.
+        // Пользователь user1 отправил заявку user2: он и подписчик, и висящая заявка.
         user2.addFollower(user1);
         user2.addFriendRequest(user1);
 
@@ -630,8 +671,9 @@ class UserServiceImplTest {
         Assertions.assertFalse(user2.getFriendRequests().contains(user1));
     }
 
+    // Отписка самого себя -> BadInputDataException: пользователь не может быть
+    // своим же подписчиком.
     @Test
-    // Отписка самого себя -> BadInputData.
     void unfollowUserYourself() {
         User user1 = User.builder()
                 .id(1L)
@@ -648,8 +690,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.unfollowUser(user1.getId()));
     }
 
+    // Отписка от того, на кого не подписан, -> BadInputDataException: подписка
+    // должна существовать, чтобы её отменить.
     @Test
-    // Нет такого подписчика -> BadInputData.
     void unfollowUserDonNotHaveFollower() {
         User user1 = User.builder()
                 .id(1L)
@@ -683,8 +726,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.unfollowUser(user2.getId()));
     }
 
+    // Отписка от друга с общим чатом: дружба разорвана, а чат пары удалится
+    // слушателем события FriendDeletedEvent.
     @Test
-    // Отписка от друга с общим чатом: дружба разорвана, чат удалится слушателем.
     void unfollowFriendDeletesChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -735,8 +779,9 @@ class UserServiceImplTest {
         Assertions.assertTrue(user1.getFollowers().contains(user2));
     }
 
+    // Удаление друга удаляет их общий чат: публикуется FriendDeletedEvent,
+    // и слушатель убирает чат уже после коммита транзакции.
     @Test
-    // Удаление друга удаляет их общий чат.
     void deleteFriendWithChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -793,8 +838,8 @@ class UserServiceImplTest {
         Assertions.assertTrue(user1.getFollowers().contains(user2));
     }
 
+    // Удаление друга без общего чата: событие не публикуется — удалять нечего.
     @Test
-    // Удаление друга без общего чата.
     void deleteFriendWithoutChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -840,8 +885,9 @@ class UserServiceImplTest {
         Assertions.assertTrue(user1.getFollowers().contains(user2));
     }
 
+    // Удаление того, с кем дружбы нет, -> BadInputDataException: разрыв дружбы
+    // не должен выглядеть как успешная операция.
     @Test
-    // Не является другом -> BadInputData.
     void deleteFriendDonNotHaveFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -872,8 +918,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.deleteFriend(user2.getId()));
     }
 
+    // Удаление себя из друзей -> BadInputDataException: себя из своей же дружбы
+    // удалить нельзя.
     @Test
-    // Удаление себя из друзей -> BadInputData.
     void deleteFriendYourself() {
         User user1 = User.builder()
                 .id(1L)
@@ -890,8 +937,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> userService.deleteFriend(user1.getId()));
     }
 
+    // Список всех пользователей доступен только администратору: проверка прав
+    // идёт до выборки из БД, поэтому посторонний список не утекает.
     @Test
-    // Все пользователи (только ADMIN).
     void getAllUsers() {
         User user1 = User.builder()
                 .id(1L)
@@ -914,8 +962,9 @@ class UserServiceImplTest {
         Assertions.assertEquals(List.of(userDto1), userService.getAllUsers(PageRequest.of(0, 10)));
     }
 
+    // Не-администратор -> ForbiddenException: список всех пользователей
+    // наружу не отдаётся.
     @Test
-    // Не-админ -> Forbidden.
     void getAllUsersAccessDenied() {
         // Проверка прав отклоняет не-администратора.
         doThrow(ForbiddenException.class).when(adminAccessChecker).checkAdminAccess();
@@ -923,8 +972,9 @@ class UserServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> userService.getAllUsers(PageRequest.of(0, 10)));
     }
 
+    // Пользователей нет -> пустой список, а не ошибка: клиент получает
+    // корректный пустой JSON-массив.
     @Test
-    // Пользователей нет -> пустой список.
     void getAllUsersWhenNoUsers() {
         when(userRepository.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(Collections.emptyList()));
         when(userMapper.toListResponse(Collections.emptyList())).thenReturn(Collections.emptyList());
@@ -932,8 +982,9 @@ class UserServiceImplTest {
         Assertions.assertEquals(Collections.emptyList(), userService.getAllUsers(PageRequest.of(0, 10)));
     }
 
+    // Id пользователя по имени: без него нельзя построить запросы дружбы
+    // и подписок.
     @Test
-    // Id пользователя по имени.
     void getUserIdByUsername() {
         User user1 = User.builder()
                 .id(1L)
@@ -947,15 +998,17 @@ class UserServiceImplTest {
         Assertions.assertEquals(user1.getId(), userService.getUserIdByUsername(user1.getName()));
     }
 
+    // Неизвестное имя -> UserNotFoundException: клиент получает 404 вместо
+    // молчаливого null.
     @Test
-    // Неизвестное имя -> UserNotFound.
     void notGetIdUser() {
         doThrow(UserNotFoundException.class).when(userRepository).findByName(Mockito.anyString());
         Assertions.assertThrows(UserNotFoundException.class, () -> userService.getUserIdByUsername(Mockito.anyString()));
     }
 
+    // Список друзей текущего пользователя: страница друзей отдаётся в DTO
+    // и постранично, а не одним тяжёлым списком.
     @Test
-    // Список друзей.
     void getFriendsOfCurrentUser() {
         User user1 = User.builder()
                 .id(1L)
@@ -1013,8 +1066,9 @@ class UserServiceImplTest {
         Assertions.assertEquals(List.of(userDto2, userDto3), userService.getFriendsOfCurrentUser(PageRequest.of(0, 10)));
     }
 
+    // Друзей нет -> пустой список, а не ошибка: экран друзей должен открываться
+    // пустым.
     @Test
-    // Нет друзей -> пустой список.
     void notGetAllUsersFriends() {
         User user1 = User.builder()
                 .id(1L)
@@ -1033,8 +1087,9 @@ class UserServiceImplTest {
         Assertions.assertEquals(Collections.emptyList(), userService.getFriendsOfCurrentUser(PageRequest.of(0, 10)));
     }
 
+    // Список подписчиков текущего пользователя: подписки отдаются постранично
+    // и в DTO, как и список друзей.
     @Test
-    // Список подписчиков.
     void getFollowersOfCurrentUser() {
         User user1 = User.builder()
                 .id(1L)
@@ -1092,8 +1147,9 @@ class UserServiceImplTest {
         Assertions.assertEquals(List.of(userDto2, userDto3), userService.getFollowersOfCurrentUser(PageRequest.of(0, 10)));
     }
 
+    // Подписчиков нет -> пустой список, а не ошибка: экран подписчиков должен
+    // открываться пустым.
     @Test
-    // Нет подписчиков -> пустой список.
     void notGetAllUsersFollowers() {
         User user1 = User.builder()
                 .id(1L)

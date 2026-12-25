@@ -40,6 +40,8 @@ public class UserController {
 
     private final UserService userService;
 
+    // Отправитель берётся из JWT, а получатель — из пути: заявку самому себе
+    // отправить нельзя, сервис вернёт 400.
     @PostMapping("/{recipientId}/friend-requests")
     @Operation(summary = "Отправка заявки «добавить в друзья» получателю")
     @ApiResponses(value = {
@@ -55,6 +57,8 @@ public class UserController {
         return ResponseEntity.status(HttpStatus.CREATED).body(String.format("Пользователь с id = %s отправил заявку в друзья пользователю с id = %s", requesterId, recipientId));
     }
 
+    // Принятие заявки делает пользователей друзьями и взаимными подписчиками;
+    // id принявшего берётся из JWT, id отправителя — из пути.
     @PutMapping("/{requesterId}/friend-requests")
     @Operation(summary = "Принятие заявки «добавить в друзья»")
     @ApiResponses(value = {
@@ -70,6 +74,8 @@ public class UserController {
         return ResponseEntity.ok(String.format("Пользователь с id = %s принял заявку в друзья от пользователя с id = %s", accepterId, requesterId));
     }
 
+    // Отказ не отменяет подписку: отправитель остаётся подписчиком,
+    // в друзья он не попал.
     @DeleteMapping("/{requesterId}/friend-requests")
     @Operation(summary = "Отклонение заявки «добавить в друзья»")
     @ApiResponses(value = {
@@ -85,6 +91,8 @@ public class UserController {
         return ResponseEntity.ok(String.format("Пользователь с id = %s отклонил заявку в друзья от пользователя с id = %s", rejecterId, requesterId));
     }
 
+    // Отписка разрывает и дружбу: друзья — взаимные подписчики, а общий чат
+    // удаляется событием уже после коммита транзакции.
     @DeleteMapping("/me/following/{userId}")
     @Operation(summary = "Отписка текущего пользователя от указанного")
     @ApiResponses(value = {
@@ -100,8 +108,10 @@ public class UserController {
         return ResponseEntity.ok(String.format("Пользователь с id = %s отписался от пользователя с id = %s", unfollowerId, userId));
     }
 
+    // Удаление друга снимает и подписку инициатора, при этом подписка
+    // удалённого друга сохраняется; общий чат удаляется событием после коммита.
     @DeleteMapping("/{friendId}/friends")
-    @Operation(summary = "Удаление пользователя из друзей")
+    @Operation(summary = "Удаление пользователя из друзей (одновременно происходит отписка инициатора, при этом пользователь, который был удален все еще подписан на бывшего друга)")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Друг удалён", content = @Content(schema = @Schema(implementation = String.class),
                     examples = @ExampleObject("Пользователь с id = 1 удалил из друзей пользователя с id = 2"))),
@@ -115,6 +125,8 @@ public class UserController {
         return ResponseEntity.ok(String.format("Пользователь с id = %s удалил из друзей пользователя с id = %s", initiatorId, friendId));
     }
 
+    // Служебный список всех пользователей: доступен только администратору,
+    // проверка роли выполняется аннотацией @PreAuthorize.
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Получение всех пользователей из базы данных (доступно только пользователям с ролью ADMIN)")
@@ -129,6 +141,8 @@ public class UserController {
         return ResponseEntity.ok(userService.getAllUsers(pageable));
     }
 
+    // Наружу отдаётся только id: клиенту он нужен для перехода к профилю,
+    // а данные пользователя для этого не требуются.
     @GetMapping("/id-by-username")
     @Operation(summary = "Получение id пользователя по его имени")
     @ApiResponses(value = {
@@ -142,6 +156,8 @@ public class UserController {
         return ResponseEntity.ok(new IdResponse(userService.getUserIdByUsername(username)));
     }
 
+    // Друзья текущего пользователя: список постраничный, чтобы не грузить
+    // всю дружбу сразу.
     @GetMapping("/me/friends")
     @Operation(summary = "Получение друзей текущего пользователя постранично")
     @ApiResponses(value = {
@@ -154,6 +170,8 @@ public class UserController {
         return ResponseEntity.ok(userService.getFriendsOfCurrentUser(PageRequest.of(page, size)));
     }
 
+    // Подписчики текущего пользователя: список постраничный, чтобы не грузить
+    // всех подписчиков сразу.
     @GetMapping("/me/followers")
     @Operation(summary = "Получение подписчиков текущего пользователя постранично")
     @ApiResponses(value = {

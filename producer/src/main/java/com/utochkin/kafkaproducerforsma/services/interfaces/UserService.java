@@ -37,7 +37,7 @@ public interface UserService {
     // Все пользователи (только ADMIN), постранично.
     List<UserResponse> getAllUsers(Pageable pageable);
 
-    // Id пользователя по имени.
+    // Идентификатор пользователя возвращается по его имени.
     Long getUserIdByUsername(String username);
 
     // Список друзей текущего пользователя, постранично.

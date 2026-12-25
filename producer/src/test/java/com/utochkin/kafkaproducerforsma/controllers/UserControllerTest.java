@@ -34,6 +34,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * Тесты REST-контроллера пользователей: проверяется работа с заявками
+ * в друзья, списки друзей и подписчиков, а также то, что служебная выборка
+ * всех пользователей доступна только администратору.
+ * Гарантия: правила дружбы и отписки отражаются в ожидаемых статусах
+ * (201/200 для успеха, 400 для нарушения правил, 403 для чужой сущности),
+ * а список пользователей не утекает к обычному пользователю.
+ */
 @WebMvcTest(controllers = UserController.class)
 @ExtendWith(MockitoExtension.class)
 @Import(AppConfig.class)
@@ -50,6 +58,8 @@ class UserControllerTest {
     @Autowired
     private WebApplicationContext context;
 
+    // Сборка MockMvc перед каждым тестом: подключается Spring Security, чтобы
+    // роли из @WithMockUser действительно проверялись на эндпоинтах.
     @BeforeEach
     void beforeTest() {
         mvc = MockMvcBuilders
@@ -59,9 +69,10 @@ class UserControllerTest {
                 .build();
     }
 
+    // Отправка заявки в друзья возвращает 201 и id отправителя: клиенту
+    // нужно подтверждение, что заявка создана и ждёт ответа.
     @Test
     @WithMockUser(roles = "USER")
-    // Отправка заявки в друзья.
     void sendFriendRequest() throws Exception {
         Long recipientId = 2L;
         Long requesterId = 1L;
@@ -74,9 +85,10 @@ class UserControllerTest {
                 .andExpect(content().string("Пользователь с id = 1 отправил заявку в друзья пользователю с id = 2"));
     }
 
+    // Заявка самому себе отклоняется с 400: правило «нельзя дружить с собой»
+    // должно работать на сервере, а не только в интерфейсе.
     @Test
     @WithMockUser(roles = "USER")
-    // Заявка самому себе -> 400.
     void sendFriendRequestBadInputDataExceptionRequestToYourself() throws Exception {
         doThrow(new BadInputDataException("Нельзя отправить заявку самому себе")).when(userService).sendFriendRequest(any());
 
@@ -87,9 +99,10 @@ class UserControllerTest {
     }
 
 
+    // Повторная заявка к уже другу отклоняется с 400: обличение дружбы
+    // должно возвращаться в понятном виде, а не падать с ошибкой БД.
     @Test
     @WithMockUser(roles = "USER")
-    // Повторная заявка другу -> 400.
     void sendFriendRequestBadInputDataExceptionAlreadyHaveFriend() throws Exception {
         doThrow(new BadInputDataException("Пользователь с id = 1 уже дружит с пользователем с id = 2")).when(userService).sendFriendRequest(any());
 
@@ -99,9 +112,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 1 уже дружит с пользователем с id = 2"));
     }
 
+    // Принятие заявки в друзья возвращает 200 и id принявшего: после этого
+    // пользователи становятся друзьями и видят общий список друзей.
     @Test
     @WithMockUser(roles = "USER")
-    // Принятие заявки в друзья.
     void acceptFriendRequest() throws Exception {
         Long requesterId = 1L;
         Long accepterId = 2L;
@@ -114,9 +128,10 @@ class UserControllerTest {
                 .andExpect(content().string("Пользователь с id = 2 принял заявку в друзья от пользователя с id = 1"));
     }
 
+    // Принятие несуществующей заявки даёт 400 с текстом ошибки: клиенту
+    // нужно знать, что заявка уже неактуальна, а не получить пустой успех.
     @Test
     @WithMockUser(roles = "USER")
-    // Принятие несуществующей заявки -> 400.
     void acceptFriendRequestBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("Пользователь с id = 2 уже дружит с пользователем с id = 1")).when(userService).acceptFriendRequest(any());
 
@@ -126,9 +141,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 2 уже дружит с пользователем с id = 1"));
     }
 
+    // Отклонение заявки в друзья возвращает 200 и id отклонившего: заявка
+    // закрывается, и клиент может убрать её из списка.
     @Test
     @WithMockUser(roles = "USER")
-    // Отклонение заявки в друзья.
     void rejectFriendRequest() throws Exception {
         Long requesterId = 1L;
         Long rejecterId = 2L;
@@ -141,9 +157,10 @@ class UserControllerTest {
                 .andExpect(content().string("Пользователь с id = 2 отклонил заявку в друзья от пользователя с id = 1"));
     }
 
+    // Отклонение несуществующей заявки даёт 400 с текстом ошибки: клиенту
+    // нужно знать, что заявка уже обработана, а не получить пустой успех.
     @Test
     @WithMockUser(roles = "USER")
-    // Отклонение несуществующей заявки -> 400.
     void rejectFriendRequestBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("Пользователь с id = 2 уже принял заявку пользователя с id = 1")).when(userService).rejectFriendRequest(any());
 
@@ -153,9 +170,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 2 уже принял заявку пользователя с id = 1"));
     }
 
+    // Отписка от пользователя возвращает 200 и id отписавшегося: подписка
+    // снимается, и пользователь больше не попадает в ленту этого профиля.
     @Test
     @WithMockUser(roles = "USER")
-    // Отписка от пользователя.
     void unfollowUser() throws Exception {
         Long userId = 2L;
         Long unfollowerId = 1L;
@@ -168,9 +186,10 @@ class UserControllerTest {
                 .andExpect(content().string("Пользователь с id = 1 отписался от пользователя с id = 2"));
     }
 
+    // Отписка, когда подписки нет, даёт 400: повторная отписка — это ошибка
+    // запроса, а не успешная операция.
     @Test
     @WithMockUser(roles = "USER")
-    // Отписка, когда подписки нет -> 400.
     void unfollowUserBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("Пользователь с id = 1 не подписан на пользователя с id = 2")).when(userService).unfollowUser(any());
 
@@ -180,9 +199,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с id = 1 не подписан на пользователя с id = 2"));
     }
 
+    // Удаление из друзей возвращает 200 и id инициатора: дружба разрывается,
+    // и оба пользователя больше не видят друг друга в списке друзей.
     @Test
     @WithMockUser(roles = "USER")
-    // Удаление из друзей.
     void deleteFriend() throws Exception {
         Long friendId = 2L;
         Long initiatorId = 1L;
@@ -195,9 +215,10 @@ class UserControllerTest {
                 .andExpect(content().string("Пользователь с id = 1 удалил из друзей пользователя с id = 2"));
     }
 
+    // Удаление несуществующего друга даёт 400 с текстом ошибки: клиенту
+    // нужно знать, что удалять было нечего.
     @Test
     @WithMockUser(roles = "USER")
-    // Удаление несуществующего друга -> 400.
     void deleteFriendBadInputDataException() throws Exception {
         doThrow(new BadInputDataException("У пользователя с id = 1 нет друга с id = 2")).when(userService).deleteFriend(any());
 
@@ -207,9 +228,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("У пользователя с id = 1 нет друга с id = 2"));
     }
 
+    // Выборка всех пользователей доступна только администратору: это служебный
+    // эндпоинт, обычному пользователю он показываться не должен.
     @Test
     @WithMockUser(roles = "ADMIN")
-    // Все пользователи (только ADMIN).
     void getAllUsers() throws Exception {
         UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
@@ -238,9 +260,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].email").value("dzaga73i98@gmail.com"));
     }
 
+    // Запрос всех пользователей обычным пользователем отклоняется с 403: роли
+    // разграничиваются на уровне эндпоинта, а не только в интерфейсе.
     @Test
     @WithMockUser(roles = "USER")
-    // Все пользователи не-админом -> 403.
     void getAllUsersNotAdmin() throws Exception {
         UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
@@ -263,9 +286,10 @@ class UserControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // Поиск id пользователя по имени возвращает сам id: клиенту нужно
+    // узнать идентификатор, чтобы открыть профиль по имени.
     @Test
     @WithMockUser(roles = "USER")
-    // Id пользователя по имени.
     void getUserIdByUsername() throws Exception {
         String username = "Sergey";
         Long userId = 1L;
@@ -279,9 +303,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1));
     }
 
+    // Неизвестное имя пользователя даёт 404 с текстом ошибки: клиенту нужно
+    // отличить «нет такого пользователя» от пустого успешного ответа.
     @Test
     @WithMockUser(roles = "USER")
-    // Неизвестное имя пользователя -> 404.
     void getUserIdByUsernameWhenUserNotFound() throws Exception {
         doThrow(new UserNotFoundException()).when(userService).getUserIdByUsername(any());
 
@@ -292,9 +317,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: пользователь не найден!"));
     }
 
+    // Список друзей текущего пользователя отдаётся постранично: клиент
+    // показывает их в блоке «Друзья» профиля.
     @Test
     @WithMockUser(roles = "USER")
-    // Список друзей текущего пользователя.
     void getFriendsOfCurrentUser() throws Exception {
         UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
@@ -323,9 +349,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].email").value("dzaga73i98@gmail.com"));
     }
 
+    // Явные page/size прокидываются в сервис как Pageable: без этого пагинация
+    // списка друзей работала бы только на первой странице по умолчанию.
     @Test
     @WithMockUser(roles = "USER")
-    // Явные page/size прокидываются в сервис как Pageable.
     void getFriendsOfCurrentUserWithParams() throws Exception {
         when(userService.getFriendsOfCurrentUser(PageRequest.of(2, 5))).thenReturn(Collections.emptyList());
 
@@ -337,9 +364,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
     }
 
+    // Отсутствие друзей даёт пустой список, а не ошибку: это штатное
+    // состояние профиля, клиент должен отрисовать его без сбоя.
     @Test
     @WithMockUser(roles = "USER")
-    // Нет друзей -> пустой список.
     void getFriendsOfCurrentUserWhenNoFriends() throws Exception {
         when(userService.getFriendsOfCurrentUser(PageRequest.of(0, 10))).thenReturn(Collections.emptyList());
 
@@ -349,9 +377,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$").isEmpty());
     }
 
+    // Список подписчиков текущего пользователя отдаётся постранично: клиент
+    // показывает их в блоке «Подписчики» профиля.
     @Test
     @WithMockUser(roles = "USER")
-    // Список подписчиков текущего пользователя.
     void getFollowersOfCurrentUser() throws Exception {
         UserResponse userDto1 = UserResponse.builder()
                 .id(1L)
@@ -380,9 +409,10 @@ class UserControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].email").value("dzaga73i98@gmail.com"));
     }
 
+    // Отсутствие подписчиков даёт пустой список, а не ошибку: это штатное
+    // состояние профиля, клиент должен отрисовать его без сбоя.
     @Test
     @WithMockUser(roles = "USER")
-    // Нет подписчиков -> пустой список.
     void getFollowersOfCurrentUserWhenNoFollowers() throws Exception {
         when(userService.getFollowersOfCurrentUser(PageRequest.of(0, 10))).thenReturn(Collections.emptyList());
 

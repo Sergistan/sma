@@ -83,10 +83,13 @@ public class User implements Serializable {
         user.getFriends().add(this);
     }
 
-    // Разрыв дружбы — удаляем связь у обеих сторон.
+    // Разрыв дружбы — удаляем связь у обеих сторон. Одновременно this
+    // отписывается от user: подписка снимается тем же способом, которым была
+    // создана, поэтому любой разрыв дружбы ведёт к одному состоянию в БД.
     public void deleteFriend(User user) {
         this.friends.remove(user);
         user.getFriends().remove(this);
+        user.deleteFollower(this);
     }
 
     // Подписка односторонняя: user становится подписчиком this.
@@ -94,7 +97,7 @@ public class User implements Serializable {
         this.followers.add(user);
     }
 
-    // user перестаёт быть подписчиком this.
+    // Пользователь user перестаёт быть подписчиком this.
     public void deleteFollower(User user) {
         this.followers.remove(user);
     }

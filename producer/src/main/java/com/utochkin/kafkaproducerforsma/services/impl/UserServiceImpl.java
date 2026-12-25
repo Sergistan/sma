@@ -139,16 +139,22 @@ public class UserServiceImpl implements UserService {
         if (!followed.getFollowers().contains(unfollower)) {
             throw new BadInputDataException(String.format("Пользователь с id = %s не подписан на пользователя с id = %s", unfollower.getId(), userId));
         }
-        followed.deleteFollower(unfollower);
-        followed.deleteFriendRequest(unfollower);
+        // Отписка разрывает и дружбу: deleteFriend снимает дружбу в обе
+        // стороны и подписку отписавшегося. Если дружбы не было — снимаем
+        // только подписку.
         if (unfollower.getFriends().contains(followed)) {
             unfollower.deleteFriend(followed);
             chatRepository.findCommonChat(unfollower.getId(), followed.getId())
                     .ifPresent(chat -> eventPublisher.publishEvent(new FriendDeletedEvent(chat.getId())));
             log.info("Пользователь id={} отписался от пользователя id={}: дружба разорвана", unfollower.getId(), followed.getId());
         } else {
+            followed.deleteFollower(unfollower);
             log.info("Пользователь id={} отписался от пользователя id={}", unfollower.getId(), followed.getId());
         }
+        // Висящая заявка в друзья снимается при отписке в обоих случаях:
+        // иначе получатель смог бы позже принять её и «восстановить»
+        // дружбу, от которой отписавшийся уже отказался.
+        followed.deleteFriendRequest(unfollower);
         return unfollower.getId();
     }
 
@@ -169,8 +175,7 @@ public class UserServiceImpl implements UserService {
             throw new BadInputDataException(String.format("У пользователя с id = %s нет друга с id = %s", initiator.getId(), friendId));
         }
         initiator.deleteFriend(friend);
-        friend.deleteFollower(initiator);
-        log.info("Пользователь id={} удалил пользователя id={} из друзей", initiator.getId(), friend.getId());
+        log.info("Пользователь id={} удалил пользователя id={} из друзей и больше на него не подписан. Пользователь id={} все еще подписан на пользователя id={}", initiator.getId(), friend.getId(), friend.getId(), initiator.getId());
 
         // Чат пары (максимум один) ищется одним запросом вместо загрузки
         // всех чатов инициатора и друга. Поиск не смотрит на статус участия:
@@ -236,7 +241,7 @@ public class UserServiceImpl implements UserService {
     }
 
     // Заявка должна существовать, иначе принимать/отклонять нечего:
-    // удаляет её и бросает 400, если заявки не было.
+    // удаляет её или бросает 400, если заявки не было.
     private void removeExistingFriendRequest(User recipient, User requester) {
         if (recipient.getFriendRequests().contains(requester)) {
             recipient.deleteFriendRequest(requester);
