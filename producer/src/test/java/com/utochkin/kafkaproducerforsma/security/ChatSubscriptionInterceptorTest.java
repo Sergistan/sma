@@ -11,9 +11,11 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.GenericMessage;
 import org.springframework.messaging.support.MessageBuilder;
 
-import static org.mockito.ArgumentMatchers.anyString;
+import java.util.HashMap;
+
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,6 +25,11 @@ import static org.mockito.Mockito.when;
  * Правила подписки на топики чатов: участник подписывается свободно,
  * посторонний — отклоняется с персональной ошибкой, служебные подписки
  * (/user/queue/errors) и не-SUBSCRIBE команды не проверяются вовсе.
+ * Также проверяется, что сообщения без STOMP-заголовков и SUBSCRIBE без
+ * destination проходят без проверки чата.
+ *
+ * Гарантия класса: чужие чаты нельзя подписать, а посторонний получает
+ * отказ в свой /user/queue/errors, а не молчаливый отказ соединения.
  */
 @ExtendWith(MockitoExtension.class)
 class ChatSubscriptionInterceptorTest {
@@ -34,10 +41,12 @@ class ChatSubscriptionInterceptorTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
+    // Сборка STOMP-кадра с командой, destination'ом и Principal'ом пользователя:
+    // так выглядит кадр, приходящий в интерцептор из WebSocket-потока.
     private Message<?> stompMessage(StompCommand command, String destination) {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
-        // leaveMutable: accessor «едет» вместе с сообщением — так же, как
-        // его собирает StompSubProtocolHandler в реальном WebSocket-потоке.
+        // Мутабельный leaveMutable: accessor «едет» вместе с сообщением — так же,
+        // как его собирает StompSubProtocolHandler в реальном WebSocket-потоке.
         accessor.setLeaveMutable(true);
         accessor.setDestination(destination);
         accessor.setUser(() -> "Sergey");
@@ -117,6 +126,33 @@ class ChatSubscriptionInterceptorTest {
         Message<?> result = interceptor.preSend(message, null);
 
         Assertions.assertNull(result);
+        verifyNoInteractions(chatService, messagingTemplate);
+    }
+
+    // Сообщение вообще без STOMP-заголовков (не из WebSocket-фрейма):
+    // accessor не создаётся, поэтому подписку проверять нечего — сообщение
+    // проходит дальше как есть, без обращений к сервису.
+    @Test
+    void messageWithoutStompHeadersPassesThrough() {
+        Message<?> message = new GenericMessage<>(new byte[0], new HashMap<>());
+
+        Message<?> result = interceptor.preSend(message, null);
+
+        Assertions.assertSame(message, result);
+        verifyNoInteractions(chatService, messagingTemplate);
+    }
+
+    // SUBSCRIBE без destination: адреса нет — нечего проверять на доступ
+    // к чату, поэтому подписка проходит без запроса в сервис.
+    @Test
+    void subscribeWithoutDestinationPassesWithoutChatCheck() {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setLeaveMutable(true);
+        Message<?> message = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+
+        Message<?> result = interceptor.preSend(message, null);
+
+        Assertions.assertSame(message, result);
         verifyNoInteractions(chatService, messagingTemplate);
     }
 }

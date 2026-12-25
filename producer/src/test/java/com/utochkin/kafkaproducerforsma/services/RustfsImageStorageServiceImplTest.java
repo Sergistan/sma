@@ -20,6 +20,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,7 @@ class RustfsImageStorageServiceImplTest {
 
     private RustfsImageStorageServiceImpl imageStorageService;
 
+    // Готовим сервис на моках MinioClient: бакет test-bucket, сетевых вызовов нет.
     @BeforeEach
     void setUp() {
         RustfsProperties properties = new RustfsProperties();
@@ -51,6 +53,8 @@ class RustfsImageStorageServiceImplTest {
         imageStorageService = new RustfsImageStorageServiceImpl(rustfsClient, presignRustfsClient, properties);
     }
 
+    // Корректный PNG-файл фиксированного размера: важен Content-Type,
+    // а не содержимое.
     private MockMultipartFile pngFile() {
         return new MockMultipartFile("file", "picture.png", "image/png",
                 "png-bytes".getBytes(StandardCharsets.UTF_8));
@@ -75,7 +79,7 @@ class RustfsImageStorageServiceImplTest {
         verify(rustfsClient).makeBucket(any(MakeBucketArgs.class));
     }
 
-    // Бакет проверяется один раз: вторая загрузка без сетевого roundtrip.
+    // Бакет проверяется один раз: вторая загрузка обходится без сетевого roundtrip.
     @Test
     void uploadImageChecksBucketOnlyOnce() throws Exception {
         when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
@@ -95,7 +99,7 @@ class RustfsImageStorageServiceImplTest {
     void uploadImageTreatsBucketAlreadyExistsAsSuccess() throws Exception {
         when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(false);
         doThrow(new ErrorResponseException(
-                new ErrorResponse("BucketAlreadyOwnedByYou", "bucket exists", "test-bucket", null, null, null, null),
+                new ErrorResponse("BucketAlreadyOwnedByYou", "Бакет уже существует", "test-bucket", null, null, null, null),
                 null, null))
                 .when(rustfsClient).makeBucket(any(MakeBucketArgs.class));
         when(rustfsClient.putObject(any(PutObjectArgs.class))).thenReturn(null);
@@ -104,9 +108,40 @@ class RustfsImageStorageServiceImplTest {
         verify(rustfsClient).putObject(any(PutObjectArgs.class));
     }
 
+    // Гонка двух потоков: ответ «бакет уже существует» (BucketAlreadyExists) —
+    // тоже успех, а не ошибка: второй поток создал бакет первым.
+    @Test
+    void uploadImageTreatsBucketAlreadyExistsCodeAsSuccess() throws Exception {
+        when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(false);
+        doThrow(new ErrorResponseException(
+                new ErrorResponse("BucketAlreadyExists", "Бакет уже существует", "test-bucket", null, null, null, null),
+                null, null))
+                .when(rustfsClient).makeBucket(any(MakeBucketArgs.class));
+        when(rustfsClient.putObject(any(PutObjectArgs.class))).thenReturn(null);
+
+        Assertions.assertNotNull(imageStorageService.uploadImage(pngFile()));
+        verify(rustfsClient).putObject(any(PutObjectArgs.class));
+    }
+
+    // Нестандартный MIME image/jpg (вместо image/jpeg) клиенты шлют часто —
+    // такой файл принимаем, расширение объекта — .jpg.
+    @Test
+    void uploadImageAcceptsNonStandardJpgContentType() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "picture.jpg", "image/jpg",
+                "jpg-bytes".getBytes(StandardCharsets.UTF_8));
+
+        when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
+        when(rustfsClient.putObject(any(PutObjectArgs.class))).thenReturn(null);
+
+        String fileName = imageStorageService.uploadImage(file);
+
+        Assertions.assertTrue(fileName.endsWith(".jpg"));
+        verify(rustfsClient).putObject(any(PutObjectArgs.class));
+    }
+
     // Мусорный Content-Type: 400, и хранилище не вызывается вовсе.
     @Test
-    void uploadImageInvalidContentType() throws Exception {
+    void uploadImageInvalidContentType() {
         MockMultipartFile file = new MockMultipartFile("file", "x.txt", "text/plain",
                 "data".getBytes(StandardCharsets.UTF_8));
 
@@ -136,7 +171,7 @@ class RustfsImageStorageServiceImplTest {
     @Test
     void uploadImagePutObjectFails() throws Exception {
         when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
-        when(rustfsClient.putObject(any(PutObjectArgs.class))).thenThrow(new IOException("connection reset"));
+        when(rustfsClient.putObject(any(PutObjectArgs.class))).thenThrow(new IOException("Соединение сброшено"));
 
         Assertions.assertThrows(StorageException.class, () -> imageStorageService.uploadImage(pngFile()));
     }
@@ -144,13 +179,57 @@ class RustfsImageStorageServiceImplTest {
     // Сбой проверки бакета — StorageException (500), загрузки не было.
     @Test
     void uploadImageBucketCheckFails() throws Exception {
-        when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenThrow(new IOException("timeout"));
+        when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenThrow(new IOException("Превышено время ожидания"));
 
         Assertions.assertThrows(StorageException.class, () -> imageStorageService.uploadImage(pngFile()));
         verify(rustfsClient, never()).putObject(any(PutObjectArgs.class));
     }
 
-    // Presigned-ссылка: значение presign-клиента наружу без изменений.
+    // Файл не читается (сетевая ошибка/битый поток) — серверная проблема:
+    // StorageException (500), а не 400 (файл-то корректный).
+    @Test
+    void uploadImageReadFails() throws Exception {
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.getContentType()).thenReturn("image/png");
+        when(file.isEmpty()).thenReturn(false);
+        // Чтение потока падает IOException.
+        when(file.getInputStream()).thenThrow(new IOException("Не удалось прочитать файл"));
+        when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
+
+        Assertions.assertThrows(StorageException.class, () -> imageStorageService.uploadImage(file));
+        // Объект в хранилище не создавался.
+        verify(rustfsClient, never()).putObject(any(PutObjectArgs.class));
+    }
+
+    // Ошибка создания бакета без тела ответа (code == null) — это не гонка
+    // за бакет, а настоящий сбой: StorageException (500).
+    @Test
+    void uploadImageBucketErrorWithoutErrorResponseFails() throws Exception {
+        when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(false);
+        // Ответ хранилища без тела: код ошибки неизвестен.
+        ErrorResponseException bucketError = mock(ErrorResponseException.class);
+        when(bucketError.errorResponse()).thenReturn(null);
+        doThrow(bucketError).when(rustfsClient).makeBucket(any(MakeBucketArgs.class));
+
+        Assertions.assertThrows(StorageException.class, () -> imageStorageService.uploadImage(pngFile()));
+        verify(rustfsClient, never()).putObject(any(PutObjectArgs.class));
+    }
+
+    // Ошибка создания бакета с незнакомым кодом (например, AccessDenied) —
+    // это сбой, а не «бакет уже есть»: StorageException (500).
+    @Test
+    void uploadImageBucketErrorWithUnknownCodeFails() throws Exception {
+        when(rustfsClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(false);
+        doThrow(new ErrorResponseException(
+                new ErrorResponse("AccessDenied", "Доступ запрещён", "test-bucket", null, null, null, null),
+                null, null))
+                .when(rustfsClient).makeBucket(any(MakeBucketArgs.class));
+
+        Assertions.assertThrows(StorageException.class, () -> imageStorageService.uploadImage(pngFile()));
+        verify(rustfsClient, never()).putObject(any(PutObjectArgs.class));
+    }
+
+    // Presigned-ссылка: значение presign-клиента возвращается наружу без изменений.
     @Test
     void getPresignedUrlDelegatesToClient() throws Exception {
         when(presignRustfsClient.getPresignedObjectUrl(any(GetPresignedObjectUrlArgs.class)))
@@ -163,12 +242,12 @@ class RustfsImageStorageServiceImplTest {
     @Test
     void getPresignedUrlFails() throws Exception {
         when(presignRustfsClient.getPresignedObjectUrl(any(GetPresignedObjectUrlArgs.class)))
-                .thenThrow(new IOException("bad key"));
+                .thenThrow(new IOException("Неверный ключ"));
 
         Assertions.assertThrows(StorageException.class, () -> imageStorageService.getPresignedUrl("uuid.png"));
     }
 
-    // Удаление: делегируется API-клиенту.
+    // Удаление: запрос делегируется API-клиенту с точным именем объекта.
     @Test
     void deleteImageDelegatesToClient() throws Exception {
         imageStorageService.deleteImage("uuid.png");
@@ -178,7 +257,7 @@ class RustfsImageStorageServiceImplTest {
     // Сбой удаления — StorageException (500).
     @Test
     void deleteImageFails() throws Exception {
-        doThrow(new IOException("connection refused")).when(rustfsClient).removeObject(any(RemoveObjectArgs.class));
+        doThrow(new IOException("Соединение отклонено")).when(rustfsClient).removeObject(any(RemoveObjectArgs.class));
 
         Assertions.assertThrows(StorageException.class, () -> imageStorageService.deleteImage("uuid.png"));
     }

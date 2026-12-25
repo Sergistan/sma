@@ -7,6 +7,7 @@ import com.utochkin.kafkaproducerforsma.services.impl.PostServiceImpl;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ImageStorageService;
 import com.utochkin.kafkaproducerforsma.utils.BaseSpringTestFull;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -29,11 +30,18 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Objects;
 
-import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
+/**
+ * Кэш постов: @Cacheable на чтении, @CachePut на правке и @CacheEvict на
+ * удалении работают согласованно.
+ *
+ * Гарантия класса: повторное чтение того же поста отдаёт из кэша тот же
+ * объект, правка заменяет запись, а удаление выбрасывает её — иначе клиент
+ * долго видел бы устаревшую версию поста.
+ */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 public class PostServiceCachingTest extends BaseSpringTestFull {
 
@@ -57,30 +65,34 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
         SecurityContextHolder.clearContext();
     }
 
-    // Первое чтение кладёт пост в кэш, второе берёт из кэша (тот же объект).
+    // Первое чтение кладёт пост в кэш, второе берёт из кэша (тот же объект):
+    // клиент не должен получать устаревшую версию поста.
     @Test
     @Sql("/create_post_for_test.sql")
     @Order(1)
     void getPost() {
         Cache cache = cacheManager.getCache("PostService::getPost");
 
-        assertNull(cache.get("postId"));
+        Assertions.assertNotNull(cache);
+        Assertions.assertNull(cache.get("postId"));
 
         PostResponse result1 = postService.getPost(1111L);
 
         Cache.ValueWrapper valueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
+        Assertions.assertNotNull(valueWrapper);
         PostResponse resultFromCache = (PostResponse) valueWrapper.get();
 
-        assertEquals(resultFromCache, result1);
+        Assertions.assertEquals(resultFromCache, result1);
 
         PostResponse result2 = postService.getPost(1111L);
 
-        assertEquals(resultFromCache, result2);
+        Assertions.assertEquals(resultFromCache, result2);
 
-        assertEquals(result1, result2);
+        Assertions.assertEquals(result1, result2);
     }
 
-    // @CachePut: обновление поста заменяет запись в кэше.
+    // Аннотация @CachePut: обновление поста заменяет запись в кэше, иначе
+    // читатели видели бы старую версию.
     @Test
     @Order(2)
     void updatePost() throws IOException {
@@ -95,14 +107,16 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
 
         Cache cache = cacheManager.getCache("PostService::getPost");
 
-        assertNull(cache.get("postId"));
+        Assertions.assertNotNull(cache);
+        Assertions.assertNull(cache.get("postId"));
 
         PostResponse result1 = postService.getPost(1111L);
 
         Cache.ValueWrapper valueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
+        Assertions.assertNotNull(valueWrapper);
         PostResponse resultFromCache = (PostResponse) valueWrapper.get();
 
-        assertEquals(resultFromCache, result1);
+        Assertions.assertEquals(resultFromCache, result1);
 
         PostRequest updatePostResponse = PostRequest.builder()
                 .description("Update description")
@@ -127,13 +141,15 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
         PostResponse postDto = postService.updatePost(1111L, updatePostResponse, multipartFile);
 
         Cache.ValueWrapper updateValueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
+        Assertions.assertNotNull(updateValueWrapper);
         PostResponse updateResultFromCache = (PostResponse) updateValueWrapper.get();
 
-        assertEquals(updateResultFromCache, postDto);
-        assertNotEquals(resultFromCache, updateResultFromCache);
+        Assertions.assertEquals(updateResultFromCache, postDto);
+        Assertions.assertNotEquals(resultFromCache, updateResultFromCache);
     }
 
-    // @CacheEvict: удаление поста выкидывает запись из кэша.
+    // Аннотация @CacheEvict: удаление поста выбрасывает запись из кэша,
+    // иначе удалённый пост ещё читался бы из кэша.
     @Test
     @Order(3)
     void deletePost() {
@@ -148,17 +164,19 @@ public class PostServiceCachingTest extends BaseSpringTestFull {
 
         Cache cache = cacheManager.getCache("PostService::getPost");
 
-        assertNull(cache.get("postId"));
+        Assertions.assertNotNull(cache);
+        Assertions.assertNull(cache.get("postId"));
 
         PostResponse result1 = postService.getPost(1111L);
 
         Cache.ValueWrapper valueWrapper = Objects.requireNonNull(cacheManager.getCache("PostService::getPost")).get(1111L);
+        Assertions.assertNotNull(valueWrapper);
         PostResponse resultFromCache = (PostResponse) valueWrapper.get();
 
-        assertEquals(resultFromCache, result1);
+        Assertions.assertEquals(resultFromCache, result1);
 
         postService.deletePost(1111L);
 
-        assertNull(cache.get("postId"));
+        Assertions.assertNull(cache.get("postId"));
     }
 }

@@ -20,6 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
@@ -48,6 +50,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * Тесты REST-контроллера постов: проверяется multipart-создание и обновление
+ * поста с картинкой, чтение поста и ленты, а также отказы сервиса (404, 400,
+ * 403), которые превращаются в ожидаемые статусы и текст ошибки.
+ * Гарантия: контракт постов и ленты не разъезжается с DTO PostResponse,
+ * картинка действительно доходит до сервиса, а чужие посты остаются
+ * недоступными для изменения и удаления.
+ */
 @WebMvcTest(controllers = PostController.class)
 @ExtendWith(MockitoExtension.class)
 @Import(AppConfig.class)
@@ -64,6 +74,8 @@ class PostControllerTest {
     @Autowired
     private WebApplicationContext context;
 
+    // Сборка MockMvc перед каждым тестом: подключается Spring Security, чтобы
+    // роли из @WithMockUser действительно проверялись на эндпоинтах.
     @BeforeEach
     void beforeTest() {
         mvc = MockMvcBuilders
@@ -73,28 +85,27 @@ class PostControllerTest {
                 .build();
     }
 
+    // Создание поста с картинкой (multipart) возвращает 201 и собранный пост:
+    // клиенту нужен id и ссылка на загруженное изображение.
     @Test
     @WithMockUser(roles = "USER")
-    // Создание поста с картинкой (multipart).
     void createPost() throws Exception {
         PostRequest postRequest = PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build();
 
         // Multipart-запрос состоит из двух частей: "postDto" — JSON тела поста
         // (@RequestPart("postDto")), "file" — картинка (@RequestPart("file")).
-        // Имя части — первый аргумент MockMultipartFile, исходное имя файла —
-        // второй, поэтому картинка уходит частью "file" с именем
-        // picture_for_test.jpg.
+        // Имя части — первый аргумент MockMultipartFile, исходное имя файла — второй.
         MockMultipartFile file = new MockMultipartFile("file", "picture_for_test.jpg", "image/jpg", Files.readAllBytes(Paths.get("src/test/resources/picture_for_test.jpg")));
 
         MockMultipartFile postDtoFile = new MockMultipartFile("postDto", "", "application/json", asJsonString(postRequest).getBytes(StandardCharsets.UTF_8));
 
         PostResponse savedPostResponse = PostResponse.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
                 .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
                 .authorName("Sergey")
@@ -108,8 +119,8 @@ class PostControllerTest {
                         .file(postDtoFile))
                 .andExpect(status().isCreated())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.description").value("New description"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("New message"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.description").value("Новое описание"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Новое сообщение"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.createdAt").value("2024-03-19 16:58"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.imageLink").value("http://localhost:9000/images/UUID_Date_picture_for_test.jpg"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.authorName").value("Sergey"));
@@ -122,13 +133,14 @@ class PostControllerTest {
         Assertions.assertTrue(fileCaptor.getValue().getBytes().length > 0);
     }
 
+    // Сбой загрузки картинки даёт 400 с текстом ошибки: клиент понимает,
+    // что запрос отклонён из-за файла, а не из-за тела поста.
     @Test
     @WithMockUser(roles = "USER")
-    // Сбой загрузки картинки -> 400.
     void createPostBadInputDataException() throws Exception {
         PostRequest postRequest = PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build();
 
         MockMultipartFile file = new MockMultipartFile("file", "picture_for_test.jpg", "image/jpg", Files.readAllBytes(Paths.get("src/test/resources/picture_for_test.jpg")));
@@ -145,14 +157,15 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Некорректный файл картинки"));
     }
 
+    // Получение поста по id возвращает все поля PostResponse: клиент
+    // отображает их без дополнительных запросов.
     @Test
     @WithMockUser(roles = "USER")
-    // Получение поста по id.
     void getPost() throws Exception {
         PostResponse savedPostResponse = PostResponse.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
                 .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
                 .authorName("Sergey")
@@ -164,16 +177,17 @@ class PostControllerTest {
                         .get("/api/v1/posts/" + savedPostResponse.getId()))
                 .andExpect(status().isOk())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.description").value("New description"))
-                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("New message"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.description").value("Новое описание"))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Новое сообщение"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.createdAt").value("2024-03-19 16:58"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.imageLink").value("http://localhost:9000/images/UUID_Date_picture_for_test.jpg"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.authorName").value("Sergey"));
     }
 
+    // Несуществующий пост даёт 404, а не пустой ответ 200: клиент должен
+    // отличать удалённый пост от поста без содержимого.
     @Test
     @WithMockUser(roles = "USER")
-    // Несуществующий пост -> 404.
     void getPostNotFound() throws Exception {
         doThrow(new PostNotFoundException()).when(postService).getPost(1L);
 
@@ -183,14 +197,15 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: пост не найден!"));
     }
 
+    // Обновление поста автором возвращает обновлённые поля поста: клиент
+    // сразу видит результат правки, не перезапрашивая пост.
     @Test
     @WithMockUser(roles = "USER")
-    // Обновление поста автором.
     void updatePost() throws Exception {
         PostResponse postResponse = PostResponse.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
                 .authorName("Sergey")
                 .build();
@@ -239,14 +254,15 @@ class PostControllerTest {
         Assertions.assertTrue(fileCaptor.getValue().getBytes().length > 0);
     }
 
+    // Обновление с некорректными данными даёт 400 с текстом ошибки:
+    // клиенту нужна причина отказа, чтобы он мог повторить запрос корректно.
     @Test
     @WithMockUser(roles = "USER")
-    // Обновление с некорректными данными -> 400.
     void updatePostBadInputDataException() throws Exception {
         PostResponse postResponse = PostResponse.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
                 .authorName("Sergey")
                 .build();
@@ -275,14 +291,15 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Некорректный файл картинки"));
     }
 
+    // Обновление чужого поста запрещено: 403 защищает пост от правок
+    // посторонним пользователем.
     @Test
     @WithMockUser(roles = "USER")
-    // Обновление чужого поста -> 403.
     void updatePostForbiddenException() throws Exception {
         PostResponse postResponse = PostResponse.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
                 .authorName("Sergey")
                 .build();
@@ -311,14 +328,15 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Удаление поста автором возвращает 200 и подтверждение: пост должен
+    // исчезнуть из ленты, иначе пользователь продолжит его видеть.
     @Test
     @WithMockUser(roles = "USER")
-    // Удаление поста автором.
     void deletePost() throws Exception {
         PostResponse deletedPostResponse = PostResponse.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
                 .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
                 .authorName("Sergey")
@@ -332,14 +350,15 @@ class PostControllerTest {
                 .andExpect(content().string("Пост с id = 1 удалён!"));
     }
 
+    // Удаление чужого поста запрещено: 403 не позволяет постороннему
+    // пользователю удалить чужую публикацию.
     @Test
     @WithMockUser(roles = "USER")
-    // Удаление чужого поста -> 403.
     void deletePostAccessDenied() throws Exception {
         PostResponse deletedPostResponse = PostResponse.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58:22.014357700"))
                 .imageLink("http://localhost:9000/images/UUID_Date_picture_for_test.jpg")
                 .authorName("Sergey")
@@ -353,9 +372,10 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Лента активности отдаётся постранично в порядке, заданном сервисом:
+    // клиент собирает из неё бесконечную ленту публикаций.
     @Test
     @WithMockUser(roles = "USER")
-    // Лента активности с пагинацией.
     void getFeed() throws Exception {
         PostResponse postResponse1 = PostResponse.builder()
                 .id(1L)
@@ -397,9 +417,38 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].authorName").value("Ilya"));
     }
 
+    // Лента с сортировкой по возрастанию (isSortAsDesc=false): контроллер
+    // собирает Sort по created_at БЕЗ .descending(). Направление уходит в сервис
+    // внутри Pageable, поэтому проверяем Pageable, а не только HTTP-ответ.
     @Test
     @WithMockUser(roles = "USER")
-    // Лента без подписок -> пустой список.
+    void getFeedSortsAscendingWhenIsSortAsDescIsFalse() throws Exception {
+        when(postService.getFeed(any())).thenReturn(List.of());
+
+        mvc.perform(MockMvcRequestBuilders
+                        .get("/api/v1/posts/feed")
+                        .param("page", String.valueOf(0))
+                        .param("size", String.valueOf(2))
+                        .param("isSortAsDesc", String.valueOf(false)))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(postService).getFeed(pageableCaptor.capture());
+        Pageable pageable = pageableCaptor.getValue();
+
+        Assertions.assertEquals(0, pageable.getPageNumber());
+        Assertions.assertEquals(2, pageable.getPageSize());
+
+        Sort.Order order = pageable.getSort().getOrderFor("created_at");
+        Assertions.assertNotNull(order, "Сортировка ленты должна идти по created_at");
+        Assertions.assertEquals(Sort.Direction.ASC, order.getDirection());
+        Assertions.assertFalse(order.isDescending(), "При isSortAsDesc=false сортировка должна быть по возрастанию");
+    }
+
+    // Пользователь без подписок не найден: 404 с текстом ошибки вместо пустой
+    // ленты, чтобы клиент не принял сбой за «постов нет».
+    @Test
+    @WithMockUser(roles = "USER")
     void getFeedWhenUserNotFound() throws Exception {
         doThrow(new UserNotFoundException()).when(postService).getFeed(any());
 
@@ -412,9 +461,10 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: пользователь не найден!"));
     }
 
+    // Выборка всех постов доступна только администратору: это служебный
+    // эндпоинт, обычному пользователю он показываться не должен.
     @Test
     @WithMockUser(roles = "ADMIN")
-    // Все посты (только ADMIN).
     void getAllPosts() throws Exception {
         PostResponse postResponse1 = PostResponse.builder()
                 .id(1L)
@@ -453,9 +503,10 @@ class PostControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].authorName").value("Ilya"));
     }
 
+    // Запрос всех постов обычным пользователем отклоняется с 403: роли
+    // разграничиваются на уровне эндпоинта, а не только в интерфейсе.
     @Test
     @WithMockUser(roles = "USER")
-    // Все посты не-админом -> 403.
     void getAllPostsNotAdmin() throws Exception {
         PostResponse postResponse1 = PostResponse.builder()
                 .id(1L)
@@ -482,10 +533,11 @@ class PostControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    // Отрицательный номер страницы даёт 400 (HandlerMethodValidationException:
+    // ограничения @Min/@Max на параметрах метода контроллера) — некорректный
+    // номер страницы не должен уходить в сервис.
     @Test
     @WithMockUser(roles = "ADMIN")
-    // Отрицательный номер страницы -> 400 (HandlerMethodValidationException:
-    // ограничения @Min/@Max на параметрах метода контроллера).
     void getAllPostsInvalidPage() throws Exception {
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/posts")
@@ -497,6 +549,8 @@ class PostControllerTest {
         verify(postService, never()).getAllPosts(any());
     }
 
+    // Хелпер: объект сериализуется в JSON без учёта аннотаций — так тесты
+    // не зависят от настроек Jackson, заданных в приложении.
     public static String asJsonString(final Object obj) {
         try {
             ObjectMapper mapper = new ObjectMapper();

@@ -5,12 +5,18 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.utochkin.kafkaproducerforsma.dto.request.LoginRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.ErrorResponse;
+import jakarta.validation.Valid;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
@@ -19,7 +25,11 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import java.io.IOException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.List;
@@ -32,66 +42,109 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Юнит-тесты переводчика исключений: dummy-контроллер бросает исключения,
+ * Юнит-тесты переводчика исключений: заглушка-контроллер бросает исключения,
  * standalone MockMvc прогоняет их через advice. Проверяются статус и тело
  * ErrorResponse для 413 (лимит файла), 500 (сбой хранилища и непредвиденные
- * ошибки — без утечки деталей), 404 (нет ресурса) и провала @Valid у тела.
+ * ошибки — без утечки деталей), 404 (нет ресурса, нет чата, нет сообщения),
+ * 400 (некорректный аргумент) и провала @Valid у тела.
  * Отдельно проверяется, что 5xx попадают в лог со стектрейсом: в ответе
  * клиенту деталей нет, но в логах ошибка нужна.
+ * Часть веток handleExceptionInternal (логирование 5xx и собственное тело
+ * ответа) снаружи не воспроизводится — их проверяют прямые вызовы advice.
  */
 class ExceptionControllerAdviceTest {
 
     private MockMvc mvc;
 
+    // Сам advice: нужен для прямых вызовов handleExceptionInternal — часть
+    // веток (5xx, собственное тело ответа) недостижима снаружи, через HTTP.
+    private ExceptionControllerAdvice advice;
+
     // Сборщик записей лога advice: позволяет проверить, что 5xx не «теряются».
     private ListAppender<ILoggingEvent> logAppender;
     private Logger adviceLogger;
 
+    // Заглушка вместо боевого контроллера: каждый эндпоинт бросает свой тип
+    // исключения, чтобы advice отработал штатный сценарий обработки ошибки.
     @RestController
     static class ThrowingController {
 
+        // Сбой хранилища: StorageException с причиной внутри — проверяется
+        // маппинг в 500 и отсутствие причины в теле ответа.
         @GetMapping("/throw-storage")
         public String throwStorage() {
             throw new StorageException("Не удалось загрузить картинку в хранилище",
-                    new java.io.IOException("connection reset"));
+                    new IOException("Соединение сброшено"));
         }
 
+        // Некорректные входные данные: BadInputDataException превращается в 400.
         @GetMapping("/throw-bad-input")
         public String throwBadInput() {
             throw new BadInputDataException("Некорректный файл картинки");
         }
 
+        // Отказ в доступе: ForbiddenException превращается в 403.
         @GetMapping("/throw-forbidden")
         public String throwForbidden() {
             throw new ForbiddenException("Ошибка: доступ запрещён!");
         }
 
+        // Превышение multipart-лимита: MaxUploadSizeExceededException
+        // превращается в 413.
         @GetMapping("/throw-upload-size")
         public String throwUploadSize() {
             throw new MaxUploadSizeExceededException(10_000_000);
         }
 
+        // Непредвиденная ошибка: обычное исключение превращается в 500
+        // с нейтральным сообщением.
         @GetMapping("/throw-unexpected")
         public String throwUnexpected() {
-            throw new IllegalStateException("внутренние детали реализации");
+            throw new IllegalStateException("Внутренние детали реализации");
         }
 
+        // Отсутствующий статический ресурс: NoResourceFoundException
+        // сохраняет свой статус 404.
         @GetMapping("/throw-no-resource")
         public String throwNoResource() throws NoResourceFoundException {
             throw new NoResourceFoundException(HttpMethod.GET, "missing");
         }
 
+        // Отсутствие чата: ChatNotFoundException сохраняет свой статус 404.
+        @GetMapping("/throw-chat-not-found")
+        public String throwChatNotFound() {
+            throw new ChatNotFoundException();
+        }
+
+        // Отсутствие сообщения: MessageNotFoundException сохраняет свой статус 404.
+        @GetMapping("/throw-message-not-found")
+        public String throwMessageNotFound() {
+            throw new MessageNotFoundException();
+        }
+
+        // Некорректное значение аргумента: IllegalArgumentException
+        // превращается в 400.
+        @GetMapping("/throw-illegal-argument")
+        public String throwIllegalArgument() {
+            throw new IllegalArgumentException("Некорректное значение параметра");
+        }
+
+        // Эндпоинт с @Valid-телом: пустые поля LoginRequest должны дать 400
+        // с сообщениями по каждому полю.
         @PostMapping("/throw-validation")
-        public String throwValidation(@jakarta.validation.Valid @RequestBody LoginRequest request) {
+        public String throwValidation(@Valid @RequestBody LoginRequest request) {
             return "ok";
         }
     }
 
+    // Подготовка окружения перед каждым тестом: собирается MockMvc с advice
+    // и включается сборщик записей лога для проверки серверных ошибок.
     @BeforeEach
     void setUp() {
+        advice = new ExceptionControllerAdvice();
         mvc = MockMvcBuilders
                 .standaloneSetup(new ThrowingController())
-                .setControllerAdvice(new ExceptionControllerAdvice())
+                .setControllerAdvice(advice)
                 .build();
 
         logAppender = new ListAppender<>();
@@ -100,13 +153,16 @@ class ExceptionControllerAdviceTest {
         adviceLogger.addAppender(logAppender);
     }
 
+    // Очистка после каждого теста: сборщик лога отсоединяется и останавливается,
+    // чтобы записи одного теста не попали в проверки другого.
     @AfterEach
     void tearDown() {
         adviceLogger.detachAppender(logAppender);
         logAppender.stop();
     }
 
-    // 400: некорректные входные данные.
+    // Некорректные входные данные дают 400 с текстом ошибки в messageError:
+    // клиент должен видеть причину отказа, а не пустой ответ.
     @Test
     void badInputDataResponds400() throws Exception {
         mvc.perform(MockMvcRequestBuilders.get("/throw-bad-input"))
@@ -114,7 +170,8 @@ class ExceptionControllerAdviceTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Некорректный файл картинки"));
     }
 
-    // 403: отказ в доступе.
+    // Отказ в доступе даёт 403, а не 400: так клиент отличает «нет прав»
+    // от «плохие данные» и не повторяет запрос без изменения.
     @Test
     void forbiddenResponds403() throws Exception {
         mvc.perform(MockMvcRequestBuilders.get("/throw-forbidden"))
@@ -122,7 +179,7 @@ class ExceptionControllerAdviceTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
-    // 413: файл картинки больше multipart-лимита. Тело заполняется advice'ом,
+    // Превышение multipart-лимита даёт 413. Тело заполняется advice'ом,
     // потому что базовый ResponseEntityExceptionHandler статус отдаёт, а тело — нет.
     @Test
     void uploadSizeExceededResponds413() throws Exception {
@@ -131,20 +188,21 @@ class ExceptionControllerAdviceTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Maximum upload size of 10000000 bytes exceeded"));
     }
 
-    // 500: сбой хранилища — клиенту понятное сообщение, полный стектрейс
-    // остаётся в логах (log.error в хендлере). Причина (connection reset)
+    // Сбой хранилища даёт 500 с понятным сообщением, а полный стектрейс
+    // остаётся в логах (log.error в хендлере): причина (connection reset)
     // клиенту не раскрывается.
     @Test
     void storageExceptionResponds500() throws Exception {
         mvc.perform(MockMvcRequestBuilders.get("/throw-storage"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Не удалось загрузить картинку в хранилище"))
-                .andExpect(content().string(not(containsString("connection reset"))));
+                .andExpect(content().string(not(containsString("Соединение сброшено"))));
 
         assertLoggedWithStackTrace("Сбой объектного хранилища");
     }
 
-    // 500: непредвиденная ошибка — нейтральное сообщение без деталей.
+    // Непредвиденная ошибка даёт 500 с нейтральным сообщением без деталей:
+    // детали реализации клиенту не раскрываются, но попадают в лог.
     @Test
     void unexpectedExceptionResponds500WithNeutralMessage() throws Exception {
         mvc.perform(MockMvcRequestBuilders.get("/throw-unexpected"))
@@ -155,7 +213,7 @@ class ExceptionControllerAdviceTest {
         assertLoggedWithStackTrace("Непредвиденная ошибка при обработке запроса");
     }
 
-    // 404: стандартная MVC-ошибка «ресурс не найден» сохраняет свой статус,
+    // Стандартная MVC-ошибка «ресурс не найден» сохраняет свой статус 404,
     // а не превращается в 500 общим обработчиком.
     @Test
     void noResourceFoundResponds404() throws Exception {
@@ -164,10 +222,9 @@ class ExceptionControllerAdviceTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("No static resource missing."));
     }
 
-    // 400: провал @Valid у тела запроса — сообщения полей склеиваются
+    // Провал @Valid у тела запроса даёт 400, а сообщения полей склеиваются
     // через "; ". Проверяем состав (упомянуты оба поля, склейка ровно из двух
-    // сообщений), а не точную формулировку и не порядок полей: и то и другое
-    // задаётся DTO, а не advice'ом, и может меняться независимо.
+    // сообщений), а не точную формулировку и не порядок полей.
     @Test
     void methodArgumentNotValidResponds400() throws Exception {
         mvc.perform(MockMvcRequestBuilders
@@ -179,6 +236,71 @@ class ExceptionControllerAdviceTest {
                         containsString("Имя"),
                         containsString("Пароль"),
                         matchesPattern("^[^;]+; [^;]+$"))));
+    }
+
+    // Отсутствие чата даёт 404 с собственным текстом обработчика, а не
+    // общим сообщением об ошибке.
+    @Test
+    void chatNotFoundResponds404() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/throw-chat-not-found"))
+                .andExpect(status().isNotFound())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: чат не найден!"));
+    }
+
+    // Отсутствие сообщения даёт 404 с собственным текстом обработчика, а не
+    // общим сообщением об ошибке.
+    @Test
+    void messageNotFoundResponds404() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/throw-message-not-found"))
+                .andExpect(status().isNotFound())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: сообщение не найдено!"));
+    }
+
+    // Некорректное значение аргумента даёт 400 — страховка на границы
+    // PageRequest и прочие «некорректные значения».
+    @Test
+    void illegalArgumentResponds400() throws Exception {
+        mvc.perform(MockMvcRequestBuilders.get("/throw-illegal-argument"))
+                .andExpect(status().isBadRequest())
+                .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Некорректное значение параметра"));
+    }
+
+    // Серверная ошибка логируется со стектрейсом, а тело ответа — ErrorResponse
+    // с сообщением исключения (свой body обработчик не передал, значит advice
+    // подставляет его сам).
+    @Test
+    void handleExceptionInternalLogsServerErrorAndBuildsErrorResponse() {
+        Exception cause = new IllegalStateException("Внутренний сбой");
+
+        ResponseEntity<Object> response = advice.handleExceptionInternal(cause, null, new HttpHeaders(),
+                HttpStatus.INTERNAL_SERVER_ERROR, webRequest());
+
+        Assertions.assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode());
+        Assertions.assertInstanceOf(ErrorResponse.class, response.getBody());
+        Assertions.assertEquals("Внутренний сбой", ((ErrorResponse) response.getBody()).getMessageError());
+
+        // Ветка 5xx обязана оставить след в логах: клиенту детали не
+        // отдаются, поэтому лог — единственное место, где ошибка видна.
+        assertLoggedWithStackTrace("Ошибка Spring MVC (IllegalStateException): Внутренний сбой");
+    }
+
+    // Тело, которое передал обработчик (body != null), advice не заменяет:
+    // в ответе остаётся ровно то тело, которое подготовил обработчик.
+    @Test
+    void handleExceptionInternalKeepsProvidedBody() {
+        ErrorResponse body = new ErrorResponse("готовое тело ошибки");
+
+        ResponseEntity<Object> response = advice.handleExceptionInternal(new IllegalStateException("Внутренний сбой"),
+                body, new HttpHeaders(), HttpStatus.BAD_REQUEST, webRequest());
+
+        Assertions.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        Assertions.assertSame(body, response.getBody());
+    }
+
+    // Запрос-заглушка для прямых вызовов advice: от WebRequest здесь ничего
+    // не зависит, но базовый класс ожидает непустой объект.
+    private WebRequest webRequest() {
+        return new ServletWebRequest(new MockHttpServletRequest());
     }
 
     // Серверная ошибка обязана попасть в лог со стектрейсом: клиенту детали

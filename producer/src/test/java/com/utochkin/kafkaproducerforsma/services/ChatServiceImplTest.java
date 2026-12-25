@@ -11,6 +11,7 @@ import com.utochkin.kafkaproducerforsma.mappers.ChatMapper;
 import com.utochkin.kafkaproducerforsma.mappers.MessageMapper;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.ChatParticipant;
+import com.utochkin.kafkaproducerforsma.models.ChatParticipantId;
 import com.utochkin.kafkaproducerforsma.models.Message;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
 import com.utochkin.kafkaproducerforsma.models.Role;
@@ -73,17 +74,16 @@ class ChatServiceImplTest {
     private Authentication authentication;
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    // SecurityContextHolder — thread-local: контекст, оставленный после
-    // теста, «протекает» в тесты, идущие позже в том же потоке (JwtTokenFilter
-    // в MockMvc пишет аутентификацию в оставленный мок — и она теряется).
-    // Чистим после каждого теста.
+    // SecurityContextHolder — thread-local: контекст, оставленный после теста,
+    // «протекает» в тесты, идущие позже в том же потоке. Чистим после каждого теста.
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
     }
 
+    // Участник чата читает его данные: доступ проверяется по составу
+    // участников, поэтому посторонний в чат не попадёт.
     @Test
-    // Участник получает чат.
     void getChatById() {
         User user1 = User.builder()
                 .id(1L)
@@ -127,8 +127,8 @@ class ChatServiceImplTest {
         Assertions.assertEquals(chatResponse, chatService.getChatById(chat.getId()));
     }
 
+    // Чужой чат -> ForbiddenException: не-участник не должен видеть переписку.
     @Test
-    // Чужой чат -> Forbidden.
     void getChatByIdAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -154,9 +154,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getChatById(chat.getId()));
     }
 
+    // Вышедший из чата доступа к переписке не получает: его участие помечено
+    // LEFT, а активным участником он уже не является.
     @Test
-    // Вышедший из чата доступа к переписке не получает: его участие
-    // помечено LEFT, а активным участником он уже не является.
     void getChatByIdAccessDeniedForLeftParticipant() {
         User user1 = User.builder()
                 .id(1L)
@@ -186,8 +186,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getChatById(chat.getId()));
     }
 
+    // Чат между друзьями создаётся: доступ есть у обоих участников, а пара
+    // получает ровно один общий чат.
     @Test
-    // Создание чата между друзьями.
     void createChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -216,7 +217,7 @@ class ChatServiceImplTest {
         doReturn(authentication).when(securityContext).getAuthentication();
         SecurityContextHolder.setContext(securityContext);
 
-        // createChat блокирует строки участников в порядке возрастания id.
+        // Метод createChat блокирует строки участников в порядке возрастания id.
         when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
         when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
 
@@ -229,8 +230,44 @@ class ChatServiceImplTest {
         Assertions.assertEquals(chatResponse, chatService.createChat(request));
     }
 
+    // Чат создаёт и второй участник пары (у него больший id): проверка доступа
+    // сравнивает имя с обоими участниками, а не только с первым.
     @Test
-    // Создание без участия текущего пользователя -> Forbidden.
+    void createChatBySecondParticipant() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .friends(new HashSet<>())
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .friends(new HashSet<>())
+                .build();
+
+        user1.addFriend(user2);
+        user2.addFriend(user1);
+
+        CreateChatRequest chatDto = new CreateChatRequest(user1.getId(), user2.getId());
+
+        // Текущий пользователь — второй участник (его id больше).
+        doReturn(user2.getName()).when(authentication).getName();
+        doReturn(authentication).when(securityContext).getAuthentication();
+        SecurityContextHolder.setContext(securityContext);
+
+        when(userRepository.findByIdForUpdate(user1.getId())).thenReturn(Optional.of(user1));
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
+
+        ChatResponse chatResponse = new ChatResponse(1L, LocalDateTime.now(), "Msg", List.of(user1.getId(), user2.getId()));
+        when(chatMapper.toResponse(any(Chat.class))).thenReturn(chatResponse);
+
+        Assertions.assertEquals(chatResponse, chatService.createChat(chatDto));
+    }
+
+    // Создание чата без участия текущего пользователя -> ForbiddenException:
+    // инициировать чат может только один из его участников.
+    @Test
     void createChatAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -264,8 +301,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.createChat(chatDto));
     }
 
+    // Не-друзья не могут создать чат -> BadInputDataException: чат заводится
+    // только между теми, кто дружит.
     @Test
-    // Не-друзья не могут создать чат -> BadInputData.
     void createChatDontFriend() {
         User user1 = User.builder()
                 .id(1L)
@@ -291,15 +329,16 @@ class ChatServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.createChat(chatDto));
     }
 
+    // Чат «с самим собой» -> BadInputDataException ещё до обращений к БД.
     @Test
-    // Чат «с самим собой» -> BadInputData ещё до обращений к БД.
     void createChatYourself() {
         CreateChatRequest chatDto = new CreateChatRequest(1L, 1L);
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.createChat(chatDto));
     }
 
+    // Повторное создание чата активным участником -> BadInputDataException:
+    // у пары не может быть двух чатов.
     @Test
-    // Повторное создание чата активным участником -> BadInputData.
     void createChatAlreadyHaveChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -337,10 +376,10 @@ class ChatServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.createChat(chatDto));
     }
 
-    @Test
     // Чат пары уже есть, а текущий пользователь из него вышел: второй чат
     // не создаётся — пользователь возвращается в существующий (тот же
     // chatId, та же история сообщений).
+    @Test
     void createChatReturnsLeftUserToExistingChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -385,8 +424,8 @@ class ChatServiceImplTest {
         verify(chatRepository, never()).save(any(Chat.class));
     }
 
+    // Удаление чата участником: чат исчезает вместе со своей перепиской.
     @Test
-    // Удаление чата участником.
     void deleteChatById() {
         User user1 = User.builder()
                 .id(1L)
@@ -428,8 +467,9 @@ class ChatServiceImplTest {
         verify(chatRepository, times(1)).deleteById(chat.getId());
     }
 
+    // Удаление чужого чата -> ForbiddenException: посторонний не может удалить
+    // чужую переписку.
     @Test
-    // Удаление чужого чата -> Forbidden.
     void deleteChatByIdAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -468,9 +508,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.deleteChatById(chat.getId()));
     }
 
+    // Удалить чат может и вышедший из него участник: разрыв дружбы приходит
+    // как раз от того, кто мог уже покинуть чат.
     @Test
-    // Удалить чат может и вышедший из него участник: разрыв дружбы
-    // приходит как раз от того, кто мог уже покинуть чат.
     void deleteChatByIdAllowedForLeftParticipant() {
         User user1 = User.builder()
                 .id(1L)
@@ -503,8 +543,9 @@ class ChatServiceImplTest {
         verify(chatRepository, times(1)).deleteById(chat.getId());
     }
 
+    // Возврат в чат: вышедший участник восстанавливает своё участие, иначе
+    // вернуться после выхода было бы невозможно.
     @Test
-    // Возврат в чат: вышедший участник восстанавливает своё участие.
     void joinChatReturnsLeftParticipant() {
         User user1 = User.builder()
                 .id(1L)
@@ -546,8 +587,9 @@ class ChatServiceImplTest {
         Assertions.assertNull(participantOf(chat, user1).getLeftAt());
     }
 
+    // Активный участник не вступает повторно -> BadInputDataException:
+    // повторное вступление не должно плодить строки участия.
     @Test
-    // Активный участник не вступает повторно -> BadInputData.
     void joinChatAlreadyMember() {
         User user1 = User.builder()
                 .id(1L)
@@ -583,9 +625,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.joinChat(chat.getId()));
     }
 
-    @Test
     // Посторонний в чат не вступает: вернуться может только тот, кто этот
     // чат покинул, — иначе у пары появился бы второй чат.
+    @Test
     void joinChatForeignUserForbidden() {
         User user1 = User.builder()
                 .id(1L)
@@ -630,9 +672,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.joinChat(chat.getId()));
     }
 
+    // Разрыв дружбы до возвращения -> ForbiddenException: в чат возвращаются
+    // только друзья.
     @Test
-    // Разрыв дружбы до возвращения -> Forbidden: в чат возвращаются только
-    // друзья.
     void joinChatUserCantJoinInThisChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -667,8 +709,109 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.joinChat(chat.getId()));
     }
 
+    // Возврат в чат, где активных участников не осталось (все вышли) —
+    // BadInputDataException: возвращаться некому, чат остаётся пустым.
     @Test
-    // Выход из чата: строка участия остаётся, ей ставится статус LEFT.
+    void joinChatWhenNoOtherActiveParticipants() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .role(Role.ROLE_USER)
+                .build();
+
+        Chat chat = Chat.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .lastMessage("Msg")
+                .build();
+        // Пользователь вышел и хочет вернуться, но активных участников нет.
+        chat.addParticipant(user1, ParticipantStatus.LEFT);
+
+        when(currentUserProvider.currentUser()).thenReturn(user1);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
+
+        Assertions.assertThrows(BadInputDataException.class, () -> chatService.joinChat(chat.getId()));
+        // Участие не восстановлено.
+        Assertions.assertEquals(ParticipantStatus.LEFT, participantOf(chat, user1).getStatus());
+    }
+
+    // Защитный фильтр otherActiveMember: собственная активная строка участия
+    // пользователя не должна выдаваться за «другого участника» — состояние
+    // собрано вручную, чтобы проверить фильтр.
+    @Test
+    void joinChatExcludesCurrentUserFromOtherActiveMembers() {
+        User user1 = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .build();
+
+        User user2 = User.builder()
+                .id(2L)
+                .name("Ilya")
+                .role(Role.ROLE_USER)
+                .friends(new HashSet<>())
+                .build();
+
+        user2.addFriend(user1);
+
+        Set<ChatParticipant> participants = new LinkedHashSet<>();
+        // Первая строка пользователя — со статусом LEFT (её находит participantOf).
+        participants.add(ChatParticipant.builder()
+                .id(new ChatParticipantId(1L, user1.getId()))
+                .user(user1)
+                .status(ParticipantStatus.LEFT)
+                .build());
+        // Вторая строка того же пользователя — ACTIVE: её фильтр обязан отсечь.
+        participants.add(ChatParticipant.builder()
+                .id(new ChatParticipantId(1L, user1.getId()))
+                .user(user1)
+                .status(ParticipantStatus.ACTIVE)
+                .build());
+        participants.add(ChatParticipant.builder()
+                .id(new ChatParticipantId(1L, user2.getId()))
+                .user(user2)
+                .status(ParticipantStatus.ACTIVE)
+                .build());
+
+        Chat chat = Chat.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .participants(participants)
+                .build();
+
+        when(currentUserProvider.currentUser()).thenReturn(user1);
+        when(chatRepository.findChatByIdForUpdate(chat.getId())).thenReturn(Optional.of(chat));
+        // Блокируется только «другой участник» — собственная строка
+        // пользователя отсечена фильтром и не блокируется.
+        when(userRepository.findByIdForUpdate(user2.getId())).thenReturn(Optional.of(user2));
+
+        // Возврат удался: «другим участником» оказался именно user2, а не сам user1.
+        Assertions.assertEquals(user1.getId(), chatService.joinChat(chat.getId()));
+    }
+
+    // Проверка участия для WebSocket-подписки: активный участник получает
+    // доступ к каналу чата.
+    @Test
+    void isChatMemberReturnsTrueForActiveParticipant() {
+        when(chatRepository.isParticipant(1L, "Sergey", ParticipantStatus.ACTIVE)).thenReturn(true);
+
+        Assertions.assertTrue(chatService.isChatMember(1L, "Sergey"));
+    }
+
+    // Проверка участия для WebSocket-подписки: вышедший (LEFT) и посторонний
+    // участниками чата не считаются — подписка им запрещена.
+    @Test
+    void isChatMemberReturnsFalseForLeftParticipant() {
+        when(chatRepository.isParticipant(1L, "Sergey", ParticipantStatus.ACTIVE)).thenReturn(false);
+
+        Assertions.assertFalse(chatService.isChatMember(1L, "Sergey"));
+    }
+
+    // Выход из чата: строка участия остаётся, ей ставится статус LEFT — связь
+    // не удаляется, чтобы к чату можно было вернуться.
+    @Test
     void leaveChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -712,8 +855,9 @@ class ChatServiceImplTest {
         verify(chatRepository, never()).deleteById(chat.getId());
     }
 
+    // Выход из чужого чата -> ForbiddenException: посторонний не может
+    // изменить чужое участие.
     @Test
-    // Выход из чужого чата -> Forbidden.
     void leaveChatAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -746,8 +890,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.leaveChat(chat.getId()));
     }
 
+    // Повторный выход из чата -> BadInputDataException: участник уже помечен
+    // как LEFT, повторный выход не меняет ничего.
     @Test
-    // Повторный выход из чата -> BadInputData.
     void leaveChatTwice() {
         User user1 = User.builder()
                 .id(1L)
@@ -775,9 +920,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(BadInputDataException.class, () -> chatService.leaveChat(chat.getId()));
     }
 
-    @Test
     // Активных участников не осталось — чат удаляется: пара освобождается
     // для нового чата.
+    @Test
     void leaveChatWhenChatIsEmpty() {
         User user1 = User.builder()
                 .id(1L)
@@ -815,8 +960,9 @@ class ChatServiceImplTest {
         verify(chatRepository, times(1)).deleteById(chat.getId());
     }
 
+    // Последнее сообщение чата: участник читает превью переписки, а посторонний
+    // — нет.
     @Test
-    // Последнее сообщение чата.
     void getLastMessage() {
         User user1 = User.builder()
                 .id(1L)
@@ -845,8 +991,8 @@ class ChatServiceImplTest {
         Assertions.assertEquals(chat.getLastMessage(), chatService.getLastMessage(chat.getId()));
     }
 
+    // Чужой чат -> ForbiddenException: превью чужой переписки не отдаётся.
     @Test
-    // Чужой чат -> Forbidden.
     void getLastMessageAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -874,8 +1020,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getLastMessage(chat.getId()));
     }
 
+    // Чата нет вовсе -> 404 (не 403): отсутствие чата и чужой чат — разные
+    // ответы клиенту.
     @Test
-    // Чата нет вовсе -> 404 (не 403).
     void getLastMessageChatNotFound() {
         doReturn("Sergey").when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
@@ -886,8 +1033,9 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ChatNotFoundException.class, () -> chatService.getLastMessage(1L));
     }
 
+    // История сообщений чата: участник получает постраничную историю
+    // переписки в DTO.
     @Test
-    // История сообщений чата.
     void getAllMessagesInChat() {
         User user1 = User.builder()
                 .id(1L)
@@ -928,8 +1076,8 @@ class ChatServiceImplTest {
         Assertions.assertEquals(List.of(msg1Dto, msg2Dto), chatService.getAllMessagesInChat(chat.getId(), PageRequest.of(0, 10)));
     }
 
+    // Чужая история -> ForbiddenException: переписка чужого чата не отдаётся.
     @Test
-    // Чужая история -> Forbidden.
     void getAllMessagesInChatAccessDenied() {
         User user1 = User.builder()
                 .id(1L)
@@ -957,8 +1105,8 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllMessagesInChat(chat.getId(), PageRequest.of(0, 10)));
     }
 
+    // Все чаты (только ADMIN): посторонний список переписок не должен утекать.
     @Test
-    // Все чаты (только ADMIN).
     void getAllChats() {
         User user1 = User.builder()
                 .id(1L)
@@ -1013,10 +1161,10 @@ class ChatServiceImplTest {
         Assertions.assertEquals(List.of(chatDto1, chatDto2), chatService.getAllChats(PageRequest.of(0, 10)));
     }
 
-    @Test
     // Чаты текущего пользователя: и активные, и те, из которых он вышел.
     // У каждого — свой статус участия: вышедший знает, что чат можно открыть
     // заново (POST /chats/{chatId}/members).
+    @Test
     void getMyChats() {
         User user1 = User.builder()
                 .id(1L)
@@ -1072,8 +1220,9 @@ class ChatServiceImplTest {
         Assertions.assertEquals(List.of(user2.getId()), chats.get(1).getMemberIds());
     }
 
+    // Не-администратор -> ForbiddenException: список всех чатов наружу
+    // не отдаётся.
     @Test
-    // Не-админ -> Forbidden.
     void getAllChatsAccessDenied() {
         // Проверка прав отклоняет не-администратора.
         doThrow(ForbiddenException.class).when(adminAccessChecker).checkAdminAccess();
@@ -1081,7 +1230,8 @@ class ChatServiceImplTest {
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getAllChats(PageRequest.of(0, 10)));
     }
 
-    // Строка участия пользователя в чате.
+    // Строка участия пользователя в чате: по ней проверяются статус (ACTIVE/LEFT)
+    // и время выхода из чата.
     private static ChatParticipant participantOf(Chat chat, User user) {
         return chat.getParticipants().stream()
                 .filter(participant -> participant.getUser().getId().equals(user.getId()))

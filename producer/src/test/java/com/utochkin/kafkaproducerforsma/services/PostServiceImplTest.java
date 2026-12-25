@@ -40,14 +40,19 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.*;
 
 import static org.mockito.Mockito.*;
 
 /**
- * Юнит-тесты сервиса постов. Хранилище картинок подменяется моком
- * ImageStorageService, поэтому ни один тест не ходит в RustFS.
+ * Юнит-тесты сервиса постов: создание, правка и удаление, компенсация
+ * картинок при откате и запись события в outbox.
+ *
+ * Хранилище картинок подменяется моком ImageStorageService, поэтому ни один
+ * тест не ходит в RustFS. Гарантия класса: пост и его картинка либо
+ * сохраняются вместе, либо откат транзакции убирает загруженный файл.
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -88,18 +93,19 @@ class PostServiceImplTest {
         SecurityContextHolder.clearContext();
     }
 
-    // Создание поста с картинкой: хранилище возвращает имя и presigned-ссылку.
+    // Создание поста с картинкой: хранилище возвращает имя файла и presigned-ссылку,
+    // а в outbox попадает событие о создании поста.
     @Test
     void createPostWithMultipartFile() {
         PostRequest request = PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build();
 
         Post post = Post.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.now())
                 .build();
 
@@ -127,8 +133,8 @@ class PostServiceImplTest {
         PostCreatedEvent event = PostCreatedEvent.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName(IMAGE_NAME)
                 .imageLink(IMAGE_URL)
                 .build();
@@ -136,8 +142,8 @@ class PostServiceImplTest {
         PostResponse response = PostResponse.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageLink(IMAGE_URL)
                 .build();
 
@@ -149,18 +155,19 @@ class PostServiceImplTest {
         verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
     }
 
-    // Создание поста без картинки: хранилище не вызывается вовсе.
+    // Создание поста без картинки: хранилище не вызывается вовсе, а в событии
+    // остаются пустые имя файла и ссылка.
     @Test
     void createPostWithOutMultipartFile() {
         PostRequest request = PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build();
 
         Post post = Post.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.now())
                 .build();
 
@@ -184,8 +191,8 @@ class PostServiceImplTest {
         PostCreatedEvent event = PostCreatedEvent.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName(null)
                 .imageLink(null)
                 .build();
@@ -193,8 +200,8 @@ class PostServiceImplTest {
         PostResponse response = PostResponse.builder()
                 .id(1L)
                 .createdAt(post.getCreatedAt())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageLink(null)
                 .build();
 
@@ -212,14 +219,14 @@ class PostServiceImplTest {
     @Test
     void createPostWhenImageUploadFails() {
         PostRequest request = PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build();
 
         Post post = Post.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.now())
                 .build();
 
@@ -238,29 +245,29 @@ class PostServiceImplTest {
         when(currentUserProvider.currentUser()).thenReturn(user);
 
         when(imageStorageService.uploadImage(multipartFile))
-                .thenThrow(new BadInputDataException("Image upload failed"));
+                .thenThrow(new BadInputDataException("Не удалось загрузить изображение"));
 
-        // Сбой загрузки картинки: пост не сохраняется и в Kafka ничего не уходит.
+        // Исключение хранилища пробрасывается наружу: клиент увидит 400,
+        // а пост не сохранится.
         Assertions.assertThrows(BadInputDataException.class, () -> postService.createPost(request, multipartFile));
         verify(postRepository, never()).save(any());
         verify(outboxService, never()).append(any(), anyLong(), any());
     }
 
-    // Откат транзакции после загрузки картинки: компенсация удаляет файл
-    // из хранилища в afterCompletion(ROLLED_BACK); при коммите файл живёт.
-    // Синхронизацию регистрируем вручную (initSynchronization) — юнит-тест
-    // без транзакции, afterCompletion вызываем сам, как это сделал бы Spring.
+    // Откат транзакции после загрузки картинки: компенсация удаляет файл из
+    // хранилища в afterCompletion(ROLLED_BACK), при коммите файл живёт.
+    // Синхронизацию регистрируем вручную — юнит-тест без транзакции.
     @Test
     void createPostRollbackCleansUpUploadedImage() {
         PostRequest request = PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build();
 
         Post post = Post.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.now())
                 .build();
 
@@ -304,14 +311,14 @@ class PostServiceImplTest {
     @Test
     void createPostRollbackCleanupFailureIsSwallowedAndLogged() {
         PostRequest request = PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build();
 
         Post post = Post.builder()
                 .id(1L)
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .createdAt(LocalDateTime.now())
                 .build();
 
@@ -331,7 +338,7 @@ class PostServiceImplTest {
         when(imageStorageService.getPresignedUrl(IMAGE_NAME)).thenReturn(IMAGE_URL);
         when(postMapper.toEvent(any(Post.class))).thenReturn(PostCreatedEvent.builder().build());
         when(postMapper.toResponse(any(Post.class))).thenReturn(PostResponse.builder().build());
-        doThrow(new StorageException("Не удалось удалить картинку из хранилища", new java.io.IOException("connection reset")))
+        doThrow(new StorageException("Не удалось удалить картинку из хранилища", new IOException("Соединение сброшено")))
                 .when(imageStorageService).deleteImage(IMAGE_NAME);
 
         TransactionSynchronizationManager.initSynchronization();
@@ -349,7 +356,8 @@ class PostServiceImplTest {
         }
     }
 
-    // Чтение поста по id.
+    // Чтение поста по id: клиенту отдаётся свежая presigned-ссылка, потому что
+    // в БД ссылка протухает и не хранится.
     @Test
     void getPost() {
         User user = User.builder()
@@ -365,8 +373,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName(IMAGE_NAME)
                 .user(user)
                 .build();
@@ -390,7 +398,8 @@ class PostServiceImplTest {
         Assertions.assertEquals(response, postService.getPost(post.getId()));
     }
 
-    // Чтение несуществующего поста -> 404.
+    // Чтение несуществующего поста -> 404: клиент получает понятный ответ,
+    // а не 500.
     @Test
     void getNotExistPost() {
         doThrow(PostNotFoundException.class).when(postRepository).findById(anyLong());
@@ -415,8 +424,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName("UUID + Date + picture.jpg")
                 .user(user)
                 .build();
@@ -469,7 +478,8 @@ class PostServiceImplTest {
         verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
     }
 
-    // Чужой пост менять нельзя -> ForbiddenException.
+    // Чужой пост менять нельзя -> ForbiddenException: правка чужого поста
+    // и его картинка при этом не трогаются.
     @Test
     void updatePostAccessDenied() {
         User user = User.builder()
@@ -487,8 +497,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName("UUID + Date + picture.jpg")
                 .user(user2)
                 .build();
@@ -504,7 +514,40 @@ class PostServiceImplTest {
 
         Assertions.assertNotEquals(user.getId(), post.getUser().getId());
 
-        // Чужой пост менять нельзя.
+        // Права проверяются до любых изменений: пост и его картинка не трогаются.
+        Assertions.assertThrows(ForbiddenException.class, () -> postService.updatePost(post.getId(), updateRequest, multipartFile));
+        verify(postMapper, never()).update(any(Post.class), any(PostRequest.class));
+        verify(imageStorageService, never()).deleteImage(any());
+    }
+
+    // Пост-сирота (автор удалён, user_id обнулён по FK ON DELETE SET NULL)
+    // править нельзя: он не принадлежит никому.
+    @Test
+    void updatePostWithoutAuthorForbidden() {
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .build();
+
+        // У поста нет автора — поле user_id nullable.
+        Post post = Post.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .description("Новое описание")
+                .message("Новое сообщение")
+                .imageName("UUID + Date + picture.jpg")
+                .user(null)
+                .build();
+
+        PostRequest updateRequest = PostRequest.builder()
+                .description("Update description")
+                .message("Update message")
+                .build();
+
+        when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        when(currentUserProvider.currentUser()).thenReturn(user);
+
         Assertions.assertThrows(ForbiddenException.class, () -> postService.updatePost(post.getId(), updateRequest, multipartFile));
         verify(postMapper, never()).update(any(Post.class), any(PostRequest.class));
         verify(imageStorageService, never()).deleteImage(any());
@@ -526,8 +569,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName(null)
                 .user(user)
                 .build();
@@ -573,7 +616,7 @@ class PostServiceImplTest {
         verify(outboxService, times(1)).append(any(), eq(user.getId()), eq(event));
     }
 
-    // Апдейт без файла: прежняя картинка сохраняется (правка текста не
+    // Обновление без файла: прежняя картинка сохраняется (правка текста не
     // стирает изображение), в хранилище ничего не загружается и не удаляется.
     @Test
     void updatePostWithoutFileKeepsOldImage() {
@@ -590,8 +633,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName("UUID + Date + picture.jpg")
                 .user(user)
                 .build();
@@ -652,8 +695,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName("UUID + Date + picture.jpg")
                 .user(user)
                 .build();
@@ -684,8 +727,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName(null)
                 .user(user)
                 .build();
@@ -699,7 +742,133 @@ class PostServiceImplTest {
         verify(postRepository, times(1)).delete(post);
     }
 
-    // Лента: посты обоих подписок, порядок ASC по времени создания.
+    // Удаление поста с картинкой внутри транзакции: картинка удаляется из
+    // хранилища только ПОСЛЕ коммита — до коммита файл ещё нужен посту.
+    // afterCompletion вызываем сами, как это сделал бы Spring.
+    @Test
+    void deletePostDeletesImageAfterCommit() {
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(Collections.emptySet())
+                .followers(Collections.emptySet())
+                .build();
+
+        Post post = Post.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .description("Новое описание")
+                .message("Новое сообщение")
+                .imageName(IMAGE_NAME)
+                .user(user)
+                .build();
+
+        when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        when(currentUserProvider.currentUser()).thenReturn(user);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            Assertions.assertEquals(post.getId(), postService.deletePost(post.getId()));
+            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+            Assertions.assertEquals(1, synchronizations.size());
+
+            // До коммита транзакции картинка в хранилище ещё лежит.
+            verify(imageStorageService, never()).deleteImage(any());
+
+            synchronizations.get(0).afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            verify(imageStorageService, times(1)).deleteImage(IMAGE_NAME);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    // Откат транзакции: удаление картинки отменяется — пост ещё ссылается
+    // на файл, «битая ссылка» пользователю не показывается.
+    @Test
+    void deletePostKeepsImageOnRollback() {
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(Collections.emptySet())
+                .followers(Collections.emptySet())
+                .build();
+
+        Post post = Post.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .description("Новое описание")
+                .message("Новое сообщение")
+                .imageName(IMAGE_NAME)
+                .user(user)
+                .build();
+
+        when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        when(currentUserProvider.currentUser()).thenReturn(user);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            postService.deletePost(post.getId());
+            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+
+            synchronizations.get(0).afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            verify(imageStorageService, never()).deleteImage(any());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    // Сбой удаления картинки после коммита не ломает ответ клиенту:
+    // исключение проглатывается и логируется (файл останется «сиротой»
+    // в хранилище — это лучше, чем уронить удаление поста).
+    @Test
+    void deletePostAfterCommitCleanupFailureIsSwallowed() {
+        User user = User.builder()
+                .id(1L)
+                .name("Sergey")
+                .password(passwordEncoder.encode("111"))
+                .email("sergistan.utochkin@yandex.ru")
+                .role(Role.ROLE_USER)
+                .friends(Collections.emptySet())
+                .followers(Collections.emptySet())
+                .build();
+
+        Post post = Post.builder()
+                .id(1L)
+                .createdAt(LocalDateTime.now())
+                .description("Новое описание")
+                .message("Новое сообщение")
+                .imageName(IMAGE_NAME)
+                .user(user)
+                .build();
+
+        when(postRepository.findById(post.getId())).thenReturn(Optional.of(post));
+        when(currentUserProvider.currentUser()).thenReturn(user);
+        doThrow(new StorageException("Не удалось удалить картинку из хранилища", new IOException("Соединение сброшено")))
+                .when(imageStorageService).deleteImage(IMAGE_NAME);
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            postService.deletePost(post.getId());
+            List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+
+            // Без try/catch в afterCompletion StorageException вылетел бы
+            // наружу и упал бы тест.
+            Assertions.assertDoesNotThrow(() ->
+                    synchronizations.get(0).afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
+            verify(imageStorageService, times(1)).deleteImage(IMAGE_NAME);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    // Лента: посты обоих подписок, порядок ASC по времени создания, а ссылки
+    // на картинки генерируются заново при выдаче.
     @Test
     void getFeed() {
         User user1 = User.builder()
@@ -784,7 +953,7 @@ class PostServiceImplTest {
         Assertions.assertNotEquals(List.of(postResponse2), postService.getFeed(pageRequest));
     }
 
-    // Нет подписок — лента пустая (старое имя сценария: только посты подписок).
+    // Нет подписок — лента пустая: клиент получает пустой список, а не ошибку.
     @Test
     void getFeedWhenNoSubscriptions() {
         User user1 = User.builder()
@@ -806,7 +975,8 @@ class PostServiceImplTest {
         Assertions.assertEquals(Collections.emptyList(), postService.getFeed(pageRequest));
     }
 
-    // Администратор читает все посты.
+    // Администратор читает все посты: выборка постраничная, а ссылки на
+    // картинки генерируются заново при выдаче.
     @Test
     void getAllPosts() {
         User user1 = User.builder()
@@ -818,8 +988,8 @@ class PostServiceImplTest {
         Post post = Post.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.now())
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .imageName("UUID + Date + picture.jpg")
                 .user(user1)
                 .build();
@@ -874,7 +1044,7 @@ class PostServiceImplTest {
         // Проверка прав отклоняет не-администратора.
         doThrow(ForbiddenException.class).when(adminAccessChecker).checkAdminAccess();
 
-        // Не-администратор не может читать все посты.
+        // Запрос отклоняется на проверке прав — до выборки постов из БД.
         Assertions.assertThrows(ForbiddenException.class, () -> postService.getAllPosts(PageRequest.of(0, 10)));
     }
 
