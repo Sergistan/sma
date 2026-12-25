@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.outbox;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaproducerforsma.models.OutboxMessage;
 import com.utochkin.kafkaproducerforsma.repository.OutboxMessageRepository;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +32,7 @@ public class OutboxService {
     // бизнес-транзакции — иначе потеряется весь смысл outbox
     // (атомарность с бизнес-данными).
     @Transactional(propagation = Propagation.MANDATORY)
-    public void append(String topic, Long messageKey, PostCreatedEvent event) {
+    public void append(String topic, Long messageKey, PostCreatedOrChangeEvent event) {
         // Уникальный eventId дедупит событие на стороне consumer: повторы доставки
         // (ретраи релея, ребаланс) не должны оборачиваться дублями писем.
         event.setEventId(UUID.randomUUID().toString());
@@ -48,11 +48,11 @@ public class OutboxService {
     }
 
     // Сериализация события в JSON для хранения в payload.
-    private String serialize(PostCreatedEvent event) {
+    private String serialize(PostCreatedOrChangeEvent event) {
         try {
             return objectMapper.writeValueAsString(event);
         } catch (JsonProcessingException e) {
-            // Не должно происходить: PostCreatedEvent — простой Jackson-DTO.
+            // Не должно происходить: PostCreatedOrChangeEvent — простой Jackson-DTO.
             throw new IllegalStateException("Не удалось сериализовать событие о созданном/изменённом посте", e);
         }
     }

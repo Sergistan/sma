@@ -47,7 +47,7 @@ public class OutboxMessage {
     @Column(name = "message_key", nullable = false)
     private Long messageKey;
 
-    // Сериализованное в JSON событие PostCreatedEvent: между записью и
+    // Сериализованное в JSON событие PostCreatedOrChangeEvent: между записью и
     // отправкой хранится как строка, чтобы событие не зависело от живых
     // сущностей.
     @Column(name = "payload", nullable = false, columnDefinition = "text")
@@ -60,4 +60,12 @@ public class OutboxMessage {
     // Заполнено после успешной отправки в Kafka; null = ещё не отправлено.
     @Column(name = "sent_at")
     private LocalDateTime sentAt;
+
+    // Захват релея: метка «запись взята в работу». Ставится в короткой
+    // транзакции перед отправкой и снимается после неё, поэтому транзакция
+    // БД не держится во время сетевого вызова. Непустое значение означает
+    // «релей занят этой записью»; протухший захват (старше таймаута) означает
+    // «релей упал» — запись снова берётся в работу.
+    @Column(name = "claimed_at")
+    private LocalDateTime claimedAt;
 }

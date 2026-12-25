@@ -1,13 +1,16 @@
 package com.utochkin.kafkaconsumerforsma.config;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.serialization.LongDeserializer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.config.TopicBuilder;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
@@ -26,13 +29,13 @@ import java.util.Map;
 
 /**
  * Конфигурация потребителя Kafka.
- *
+ * <p>
  * «Ядовитые» записи (ошибка десериализации) не ретраятся — повторный разбор
  * бессмыслен, они сразу публикуются в DLT-топик (topic-notification-user.DLT);
  * ошибки бизнес-логики повторяются с нарастающей задержкой и только после
  * исчерпания попыток попадают туда же. Ни то, ни другое не останавливает
  * слушатель.
- *
+ * <p>
  * Публикация в DLT сама по себе не может «успешно» провалиться: если
  * отправка в DLT не удалась, recoverer бросает исключение, и запись
  * остаётся в очереди (смещение не фиксируется) — она не теряется, а будет
@@ -45,6 +48,9 @@ public class KafkaConfigConsumer {
     private final String groupId;
     private final boolean autoStartup;
     private final int concurrency;
+    // Топик уведомлений: нужен, чтобы объявить DLT-топик с тем же именем
+    // и числом партиций, что и исходный.
+    private final String topic;
 
     // Настройки потребителя приходят из конфигурации: адреса брокера и group.id
     // обязаны совпадать с producer'ом, иначе consumer читает «чужой» топик.
@@ -56,26 +62,28 @@ public class KafkaConfigConsumer {
                                // По умолчанию 1 (простота, строгий порядок). Можно поднять до числа
                                // партиций: дедуп по паре (событие, подписчик) корректен при
                                // конкурентной обработке, письма — I/O-bound и распараллеливаются.
-                               @Value("${sma.kafka.listener.concurrency:1}") int concurrency) {
+                               @Value("${sma.kafka.listener.concurrency:1}") int concurrency,
+                               @Value("${sma.kafka.topic-notification-user}") String topic) {
         this.bootstrapServers = bootstrapServers;
         this.groupId = groupId;
         this.autoStartup = autoStartup;
         this.concurrency = concurrency;
+        this.topic = topic;
     }
 
     // Фабрика потребителей группы sma-consumer-group: ключ — Long (id автора
-    // из outbox), значение — PostCreatedEvent из общего модуля common.
+    // из outbox), значение — PostCreatedOrChangeEvent из общего модуля common.
     // Настройка earliest нужна, чтобы новая группа не пропускала накопленный
     // backlog, а ErrorHandlingDeserializer вокруг JsonDeserializer превращает
     // «ядовитое» сообщение (битый JSON) в сбойную запись для retry/DLT, а не
     // в бесконечный цикл поллинга.
-    // Тип значения зафиксирован VALUE_DEFAULT_TYPE (PostCreatedEvent), поэтому
+    // Тип значения зафиксирован VALUE_DEFAULT_TYPE (PostCreatedOrChangeEvent), поэтому
     // заголовки типов не нужны и TRUSTED_PACKAGES не требуется.
     // Автокоммит (auto.commit) выключен явно: смещения фиксирует контейнер после
     // успешной обработки (ack-mode BATCH), иначе при падении между обработкой и
     // фиксацией смещения запись была бы потеряна.
     @Bean
-    public ConsumerFactory<Long, PostCreatedEvent> consumerFactory() {
+    public ConsumerFactory<Long, PostCreatedOrChangeEvent> consumerFactory() {
         Map<String, Object> props = new HashMap<>();
         props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
         props.put(ConsumerConfig.GROUP_ID_CONFIG, groupId);
@@ -85,7 +93,7 @@ public class KafkaConfigConsumer {
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ErrorHandlingDeserializer.class);
         props.put(ErrorHandlingDeserializer.KEY_DESERIALIZER_CLASS, LongDeserializer.class);
         props.put(ErrorHandlingDeserializer.VALUE_DESERIALIZER_CLASS, JsonDeserializer.class);
-        props.put(JsonDeserializer.VALUE_DEFAULT_TYPE, PostCreatedEvent.class.getName());
+        props.put(JsonDeserializer.VALUE_DEFAULT_TYPE, PostCreatedOrChangeEvent.class.getName());
         props.put(JsonDeserializer.USE_TYPE_INFO_HEADERS, false);
         return new DefaultKafkaConsumerFactory<>(props);
     }
@@ -108,6 +116,27 @@ public class KafkaConfigConsumer {
         props.put(ProducerConfig.ACKS_CONFIG, "all");
         props.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
         return new DefaultKafkaProducerFactory<>(props);
+    }
+
+    // Объявляет DLT-топик: DeadLetterPublishingRecoverer публикует в
+    // "<топик>.DLT" (суффикс по умолчанию), и без явного объявления его
+    // создание зависело бы от auto.create.topics.enable на брокере. При
+    // выключенном auto-create публикация в DLT падала бы, а recoverer с
+    // failIfSendResultIsError=true не дал бы зафиксировать смещение — запись
+    // застряла бы в бесконечном ретрае.
+    //
+    // Партиций столько же, сколько у исходного топика (3): recoverer с
+    // verifyPartition=true публикует в ту же партицию, что и исходная запись.
+    // Retention длиннее, чем у исходного топика (30 дней против 7): в DLT
+    // попадают записи, которые уже не повторятся, — их разбирают вручную.
+    @Bean
+    public NewTopic dltTopic() {
+        return TopicBuilder
+                .name(topic + ".DLT")
+                .partitions(3)
+                .replicas(1)
+                .config(TopicConfig.RETENTION_MS_CONFIG, String.valueOf(Duration.ofDays(30).toMillis()))
+                .build();
     }
 
     // Обёртка над DLT-продюсером: DeadLetterPublishingRecoverer отправляет через
@@ -160,10 +189,10 @@ public class KafkaConfigConsumer {
     // остаётся в очереди. Так «тихой» потери записи не происходит; ценой
     // этого партиция, пока DLT недоступен, не двигается (в логах это видно).
     @Bean
-    public ConcurrentKafkaListenerContainerFactory<Long, PostCreatedEvent> kafkaListenerContainerFactory(
-            ConsumerFactory<Long, PostCreatedEvent> consumerFactory,
+    public ConcurrentKafkaListenerContainerFactory<Long, PostCreatedOrChangeEvent> kafkaListenerContainerFactory(
+            ConsumerFactory<Long, PostCreatedOrChangeEvent> consumerFactory,
             KafkaTemplate<Object, Object> dltKafkaTemplate) {
-        ConcurrentKafkaListenerContainerFactory<Long, PostCreatedEvent> factory = new ConcurrentKafkaListenerContainerFactory<>();
+        ConcurrentKafkaListenerContainerFactory<Long, PostCreatedOrChangeEvent> factory = new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
         factory.setAutoStartup(autoStartup);
         factory.setConcurrency(concurrency);

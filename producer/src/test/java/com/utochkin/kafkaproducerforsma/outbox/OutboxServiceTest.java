@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.outbox;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaproducerforsma.models.OutboxMessage;
 import com.utochkin.kafkaproducerforsma.repository.OutboxMessageRepository;
 import org.junit.jupiter.api.Assertions;
@@ -22,13 +22,13 @@ import static org.mockito.Mockito.when;
 
 /**
  * Юнит-тесты записи событий в outbox: репозиторий подменён моком.
- *
+ * <p>
  * Проверяется главное — событие получает UUID eventId (по нему consumer
  * дедупит повторы доставки), а в payload попадает сериализованное событие
  * вместе с этим eventId. Правило «только внутри транзакции»
  * (Propagation.MANDATORY) проверяется интеграционным тестом: оно живёт
  * в прокси Spring, а в юнит-тесте сервис создаётся вручную и прокси нет.
- *
+ * <p>
  * Гарантия класса: каждое событие получает уникальный eventId, который
  * попадает и в запись outbox, и в payload.
  */
@@ -58,8 +58,8 @@ class OutboxServiceTest {
     }
 
     // Событие о созданном посте: эталонные данные для проверки payload.
-    private PostCreatedEvent event() {
-        return PostCreatedEvent.builder()
+    private PostCreatedOrChangeEvent event() {
+        return PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .description("Новое описание")
                 .message("Новое сообщение")
@@ -73,7 +73,7 @@ class OutboxServiceTest {
     // от нового поста.
     @Test
     void appendStoresEventWithGeneratedEventId() {
-        PostCreatedEvent event = event();
+        PostCreatedOrChangeEvent event = event();
 
         outboxService.append(TOPIC, 7L, event);
 
@@ -95,8 +95,8 @@ class OutboxServiceTest {
     // получить один и тот же ключ дедупликации.
     @Test
     void appendGeneratesUniqueEventIdForEveryEvent() {
-        PostCreatedEvent first = event();
-        PostCreatedEvent second = event();
+        PostCreatedOrChangeEvent first = event();
+        PostCreatedOrChangeEvent second = event();
 
         outboxService.append(TOPIC, 7L, first);
         outboxService.append(TOPIC, 7L, second);

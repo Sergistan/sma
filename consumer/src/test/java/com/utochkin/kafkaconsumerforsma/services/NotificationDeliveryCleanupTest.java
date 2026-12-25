@@ -30,18 +30,21 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class NotificationDeliveryCleanupTest {
 
+    // Срок хранения строк доставки в днях: столько дней живут отправленные письма.
+    private static final int RETENTION_DAYS = 7;
+
     @Mock
     private NotificationDeliveryRepository deliveryRepository;
     @Mock
     private PlatformTransactionManager transactionManager;
 
-    // Хелпер собирает уборщика с нужным сроком хранения: транзакция
+    // Хелпер собирает уборщика со сроком хранения 7 дней: транзакция
     // «стартует», callback выполняется, коммит — no-op, поэтому БД не нужна.
-    private NotificationDeliveryCleanup cleanup(int retentionDays) {
+    private NotificationDeliveryCleanup cleanup() {
         when(transactionManager.getTransaction(any(TransactionDefinition.class)))
                 .thenReturn(new SimpleTransactionStatus());
         return new NotificationDeliveryCleanup(deliveryRepository,
-                new TransactionTemplate(transactionManager), retentionDays);
+                new TransactionTemplate(transactionManager), RETENTION_DAYS);
     }
 
     // Отсечка = «сейчас минус срок хранения»: ровно эта дата уходит в
@@ -50,7 +53,7 @@ class NotificationDeliveryCleanupTest {
     void removeOldSentDeliveriesCutsByRetentionDays() {
         when(deliveryRepository.deleteSentOlderThan(any(LocalDateTime.class))).thenReturn(3);
 
-        cleanup(7).removeOldSentDeliveries();
+        cleanup().removeOldSentDeliveries();
 
         ArgumentCaptor<LocalDateTime> cutoff = ArgumentCaptor.forClass(LocalDateTime.class);
         verify(deliveryRepository).deleteSentOlderThan(cutoff.capture());
@@ -64,6 +67,6 @@ class NotificationDeliveryCleanupTest {
     void removeOldSentDeliveriesDoesNothingWhenThereIsNothingToRemove() {
         when(deliveryRepository.deleteSentOlderThan(any(LocalDateTime.class))).thenReturn(0);
 
-        Assertions.assertDoesNotThrow(() -> cleanup(7).removeOldSentDeliveries());
+        Assertions.assertDoesNotThrow(() -> cleanup().removeOldSentDeliveries());
     }
 }

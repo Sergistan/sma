@@ -1,7 +1,7 @@
 package com.utochkin.kafkaconsumerforsma.listener;
 
-import com.utochkin.common.dto.PostCreatedEvent;
-import com.utochkin.kafkaconsumerforsma.models.User;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaconsumerforsma.services.interfaces.PostService;
 import com.utochkin.kafkaconsumerforsma.utils.BaseSpringTestFull;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -45,7 +45,7 @@ import static org.mockito.Mockito.verify;
  * Kafka и попадает в листенер. Тесты без DLT вызывают handlePostNotification
  * вручную (auto-startup=false); DLT-тесты стартуют контейнер «post-notification»
  * из реестра и читают мёртвую очередь.
- *
+ * <p>
  * Порядок фиксирован @Order: ручные тесты идут первыми — DLT-тесты оставляют
  * в топике записи, которые ломают getSingleRecord последующих опросов
  * тест-потребителя.
@@ -59,7 +59,11 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
 
     // Реестр контейнеров @KafkaListener: тесты DLT стартуют контейнер
     // «post-notification» вручную (auto-startup=false).
+    // Реестр слушателей создаёт автоконфигурация Spring Kafka, поэтому
+    // статически IDEA не может найти этот бин — отключаем ложное
+    // предупреждение.
     @Autowired
+    //noinspection SpringJavaInjectionPointsAutowiringInspection
     private KafkaListenerEndpointRegistry listenerRegistry;
 
     // SMTP замокан: тест не ходит в реальную почту (яндекс-кредиты не нужны,
@@ -73,7 +77,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
     private PostService postService;
 
     // Сообщение проходит полный путь Kafka -> листенер -> письмо подписчику.
-    // PostCreatedEvent заполнен целиком: раньше @JsonProperty(READ_ONLY) вырезал
+    // PostCreatedOrChangeEvent заполнен целиком: раньше @JsonProperty(READ_ONLY) вырезал
     // imageLink/createdAt при десериализации, и письмо приходило без ссылки
     // на картинку и даты публикации — assertEquals и проверки текста письма
     // ловят возврат такой регрессии.
@@ -87,9 +91,9 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
                 .email("sergistan.utochkin@yandex.ru")
                 .build();
 
-        // Поле createdAt — целая минута: формат PostCreatedEvent "yyyy-MM-dd HH:mm"
+        // Поле createdAt — целая минута: формат PostCreatedOrChangeEvent "yyyy-MM-dd HH:mm"
         // обрезает секунды, иначе объект после круга через Kafka не равен исходному.
-        PostCreatedEvent postDto = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent postDto = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .description("Новое описание")
                 .message("Новое сообщение")
@@ -102,7 +106,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
 
         send(postDto, user.getId());
 
-        ConsumerRecord<Long, PostCreatedEvent> actual = readOutboundMessage("topic-notification-user");
+        ConsumerRecord<Long, PostCreatedOrChangeEvent> actual = readOutboundMessage();
 
         listener.handlePostNotification(actual);
 
@@ -131,7 +135,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
     @Order(2)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void duplicateDeliveryIsSkippedQuietly() {
-        PostCreatedEvent postDto = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent postDto = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .description("Новое описание")
                 .message("Новое сообщение")
@@ -141,7 +145,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
 
         send(postDto, 1L);
 
-        ConsumerRecord<Long, PostCreatedEvent> actual = readOutboundMessage("topic-notification-user");
+        ConsumerRecord<Long, PostCreatedOrChangeEvent> actual = readOutboundMessage();
 
         // Первая обработка: письмо подписчику ушло, маркер закоммичен.
         listener.handlePostNotification(actual);
@@ -154,7 +158,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
     }
 
     // «Ядовитое» сообщение (значение, которое не разбирается в
-    // PostCreatedEvent): ErrorHandlingDeserializer превращает его в сбойную
+    // PostCreatedOrChangeEvent): ErrorHandlingDeserializer превращает его в сбойную
     // запись, а DefaultErrorHandler восстанавливает её сразу, без ретраев —
     // повторный разбор бессмыслен. DeadLetterPublishingRecoverer публикует
     // исходные байты в topic-notification-user.DLT, и слушатель продолжает
@@ -171,14 +175,14 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
         Assertions.assertNotNull(container);
         container.start();
         try {
-            // JSON-строка вместо объекта PostCreatedEvent — десериализация
+            // JSON-строка вместо объекта PostCreatedOrChangeEvent — десериализация
             // падает, листенер не вызывается ни разу. Ключ 999 уникален:
             // контейнер с earliest потребит и записи прошлых тестов (ключ 1),
             // never-проверка не должна их ловить.
             kafkaTemplate.send("topic-notification-user", 999L, "not-a-post-created-event")
                     .get(10, TimeUnit.SECONDS);
 
-            ConsumerRecord<Long, byte[]> deadLetter = readDltMessage("topic-notification-user.DLT");
+            ConsumerRecord<Long, byte[]> deadLetter = readDltMessage();
 
             Assertions.assertEquals(999L, deadLetter.key());
             // Запись прошла через DeadLetterPublishingRecoverer: он добавляет
@@ -204,7 +208,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
     @Order(4)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void listenerFailureIsRetriedFourTimesThenDlt() throws Exception {
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .description("description")
                 .message("message")
@@ -212,7 +216,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
                 .eventId("listener-failure-retry-1")
                 .build();
         // Постоянный сбой обработки: ретраи не помогут, после 4 попыток — DLT.
-        doThrow(new RuntimeException("Временный сбой обработки")).when(postService).notifySubscribersAboutPost(eq(777L), any(PostCreatedEvent.class));
+        doThrow(new RuntimeException("Временный сбой обработки")).when(postService).notifySubscribersAboutPost(eq(777L), any(PostCreatedOrChangeEvent.class));
 
         MessageListenerContainer container = listenerRegistry.getListenerContainer("post-notification");
         Assertions.assertNotNull(container);
@@ -221,11 +225,11 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
             kafkaTemplate.send("topic-notification-user", 777L, event).get(10, TimeUnit.SECONDS);
 
             // 4 попытки + паузы 1с/2с/4с ~ 7 секунд — ждём запись в DLT.
-            ConsumerRecord<Long, byte[]> deadLetter = readDltMessage("topic-notification-user.DLT");
+            ConsumerRecord<Long, byte[]> deadLetter = readDltMessage();
 
             Assertions.assertEquals(777L, deadLetter.key());
             // Ровно 4 попытки — как заявлено в конфигурации backoff.
-            verify(postService, times(4)).notifySubscribersAboutPost(eq(777L), any(PostCreatedEvent.class));
+            verify(postService, times(4)).notifySubscribersAboutPost(eq(777L), any(PostCreatedOrChangeEvent.class));
             boolean hasDltHeaders = Arrays.stream(deadLetter.headers().toArray()).anyMatch(header -> header.key().startsWith("kafka_dlt-"));
             Assertions.assertTrue(hasDltHeaders, "DLT-запись должна нести служебные заголовки recoverer'а");
         } finally {
@@ -242,7 +246,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
     @Order(5)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void recordWithBrokenKeyReachesDlt() throws Exception {
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .description("description")
                 .message("message")
@@ -269,7 +273,7 @@ public class KafkaListenerServiceTest extends BaseSpringTestFull {
                 brokenKeyProducerFactory.destroy();
             }
 
-            ConsumerRecord<byte[], byte[]> deadLetter = readDltMessageWithKey("topic-notification-user.DLT", brokenKey);
+            ConsumerRecord<byte[], byte[]> deadLetter = readDltMessageWithKey(brokenKey);
 
             Assertions.assertArrayEquals(brokenKey, deadLetter.key(), "Битый ключ должен сохраниться как есть");
             Assertions.assertNotNull(deadLetter.value());

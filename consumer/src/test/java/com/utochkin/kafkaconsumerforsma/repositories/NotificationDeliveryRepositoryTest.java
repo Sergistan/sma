@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 
 /**
  * Юнит-тесты запросов репозитория строк доставки на настоящем postgres.
- *
+ * <p>
  * insertIgnore — нативный INSERT ... ON CONFLICT DO NOTHING, и deleteSentOlderThan
  * — нативный DELETE: моками их не проверить, нужна настоящая БД.
  */

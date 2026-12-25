@@ -1,6 +1,6 @@
 package com.utochkin.kafkaconsumerforsma.services.impl;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaconsumerforsma.exceptions.NotificationDeliveryException;
 import com.utochkin.kafkaconsumerforsma.models.DeliveryStatus;
 import com.utochkin.kafkaconsumerforsma.models.NotificationDelivery;
@@ -23,11 +23,11 @@ import java.util.Objects;
 /**
  * Сервис уведомлений consumer'а: рассылает письма подписчикам автора
  * о новом посте.
- *
+ * <p>
  * Идемпотентность держится на строках доставки (notification_deliveries):
  * строка на пару (событие, подписчик) создаётся ДО отправки письма со
  * статусом PENDING и переводится в SENT после успешной отправки.
- *
+ * <p>
  * Отсюда порядок «строка -&gt; письмо -&gt; отметка SENT»:
  * - упавшее письмо не теряется — строка остаётся PENDING, и повтор
  *   обработки события (Kafka-ретрай) отправит его заново;
@@ -35,9 +35,9 @@ import java.util.Objects;
  * - исключение наружу (NotificationDeliveryException) заставляет Kafka
  *   повторить запись: иначе недоставленные письма остались бы в PENDING
  *   навсегда.
- *
+ * <p>
  * <h2>Что происходит, когда письмо не отправилось (подробно)</h2>
- *
+ * <p>
  * 1. Сервис не бросает исключение сразу при сбое SMTP: письма остальным
  *    адресатам ещё не отправлены, и останавливать рассылку из-за одного
  *    адресата незачем. Сбой по каждому адресату ловится отдельно, адресат
@@ -62,7 +62,7 @@ import java.util.Objects;
  *    (auto.commit выключен, ack-mode BATCH): если процесс упал или был
  *    перезапущен, Kafka отдаст записи заново с последнего зафиксированного
  *    смещения — это вторая, «холодная» страховка поверх ретраев.
- *
+ * <p>
  * Известное ограничение: если процесс упал между отправкой письма и
  * отметкой SENT, при повторе письмо уйдёт адресату второй раз. Окно
  * между SMTP и одной UPDATE-командой — миллисекунды, но исключить его
@@ -98,7 +98,7 @@ public class PostServiceImpl implements PostService {
     // Сбой доставки на один email не мешает остальным, но заставляет Kafka
     // повторить событие — и при повторе письмо уйдёт только этому адресату.
     @Override
-    public void notifySubscribersAboutPost(Long authorId, PostCreatedEvent event) {
+    public void notifySubscribersAboutPost(Long authorId, PostCreatedOrChangeEvent event) {
         // Событие обязано иметь eventId (старый формат без eventId из
         // producer'а до outbox больше не поддерживается).
         if (event.getEventId() == null) {
@@ -130,12 +130,20 @@ public class PostServiceImpl implements PostService {
         // события. Повторная доставка не создаёт строк заново, иначе
         // подписчик, присоединившийся уже после поста, получил бы письмо
         // о старом посте.
-        transactionTemplate.executeWithoutResult(status -> {
+        transactionTemplate.execute(status -> {
             if (deliveryRepository.countByEventId(eventId) == 0) {
                 for (String recipient : recipients) {
-                    deliveryRepository.insertIgnore(eventId, recipient);
+                    // insertIgnore возвращает 1, если строку создали мы, и 0 —
+                    // если такая строка уже есть (письмо уже отправлялось).
+                    // Ноль — нормальное состояние при гонке двух обработчиков
+                    // одного события, поэтому это не ошибка, а debug-запись.
+                    int created = deliveryRepository.insertIgnore(eventId, recipient);
+                    if (created == 0) {
+                        log.debug("Строка доставки ({}, {}) уже существует: повторное создание пропущено", eventId, recipient);
+                    }
                 }
             }
+            return null;
         });
 
         // Отправляются только те строки, что ещё PENDING: SENT — уже ушло.
@@ -164,8 +172,21 @@ public class PostServiceImpl implements PostService {
                 sendMail(recipient, event);
                 // Отметка «доставлено» — только после того, как письмо
                 // ушло в SMTP.
-                transactionTemplate.executeWithoutResult(status -> deliveryRepository.markStatus(
-                        eventId, recipient, DeliveryStatus.SENT, LocalDateTime.now()));
+                //
+                // TransactionTemplate.execute() помечен в Spring @Nullable,
+                // поэтому число распаковываем через requireNonNull: лямбда
+                // возвращает int (не null), а requireNonNull фиксирует
+                // контракт и снимает предупреждение IDEA о возможном NPE.
+                int marked = Objects.requireNonNull(
+                        transactionTemplate.execute(status -> deliveryRepository.markStatus(
+                                eventId, recipient, DeliveryStatus.SENT, LocalDateTime.now())),
+                        "Отметка «доставлено» вернула null");
+                // Ноль обновлённых строк — строка доставки уже не PENDING
+                // (письмо отмечено другим обработчиком или убрано): письмо
+                // ушло, но состояние изменилось не нами.
+                if (marked == 0) {
+                    log.warn("Отметка «доставлено» не применилась для ({}, {}): строка уже не PENDING", eventId, recipient);
+                }
             } catch (MailException e) {
                 // Строка остаётся PENDING: письмо к этому адресату ещё не
                 // доставлено и будет отправлено повторно — при повторной
@@ -196,7 +217,7 @@ public class PostServiceImpl implements PostService {
 
     // Письмо подписчику: тема строится из пользовательских данных, sanitize
     // вырезает CR/LF, чтобы исключить header-injection.
-    private void sendMail(String email, PostCreatedEvent event) {
+    private void sendMail(String email, PostCreatedOrChangeEvent event) {
         SimpleMailMessage mailMessage = new SimpleMailMessage();
         mailMessage.setFrom(from);
         mailMessage.setTo(email);

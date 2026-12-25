@@ -7,12 +7,12 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Сериализатор ключа для DLT-топика.
- *
+ * <p>
  * В DLT попадают два вида ключей: обычный ключ записи (Long — id автора
  * поста) и «сырые» байты ключа записи, которую не удалось разобрать
  * (byte[]). Стандартный LongSerializer на byte[] падал бы с
  * ClassCastException, и такая запись исчезала бы из очереди молча.
- *
+ * <p>
  * Здесь оба вида приводятся к байтам явно.
  */
 public class DltKeySerializer implements Serializer<Object> {

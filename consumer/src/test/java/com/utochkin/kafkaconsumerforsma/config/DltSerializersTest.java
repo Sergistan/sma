@@ -1,6 +1,6 @@
 package com.utochkin.kafkaconsumerforsma.config;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import org.apache.kafka.common.errors.SerializationException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -12,12 +12,12 @@ import java.time.LocalDateTime;
 /**
  * Сериализаторы DLT-топика: проверяем, что ключ и тело записи, попавшей
  * в мёртвую очередь, сохраняются без потерь.
- *
+ * <p>
  * В мёртвую очередь попадают два вида данных: обычный объект события
  * (обработчик упал с бизнес-ошибкой) и «сырые» байты записи, которую
  * не удалось разобрать. Стандартные сериализаторы на байтах падали бы —
  * и такая запись исчезала бы из очереди молча.
- *
+ * <p>
  * Гарантия класса: запись, дошедшая до DLT, читается целиком (ключ и тело),
  * а значение, которое не поддаётся сериализации, роняет публикацию наружу,
  * а не пропадает тихо.
@@ -73,7 +73,7 @@ class DltSerializersTest {
     // Объект события уходит в JSON: его читает человек в Kafdrop.
     @Test
     void eventValueIsSerializedAsJson() {
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .description("Description")
                 .message("Message")
@@ -108,6 +108,9 @@ class DltSerializersTest {
     static class Broken {
         // Getter падает: так выглядит значение, которое Jackson не может
         // превратить в JSON, — публикация в DLT обязана упасть наружу.
+        // Jackson вызывает getter по рефлексии, поэтому IDE не видит
+        // использования метода — отключаем это предупреждение.
+        @SuppressWarnings("unused")
         public String getValue() {
             throw new IllegalStateException("Нельзя прочитать");
         }

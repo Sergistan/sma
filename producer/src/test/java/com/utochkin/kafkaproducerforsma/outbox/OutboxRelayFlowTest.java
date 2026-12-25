@@ -2,7 +2,7 @@ package com.utochkin.kafkaproducerforsma.outbox;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
 import com.utochkin.kafkaproducerforsma.models.OutboxMessage;
 import com.utochkin.kafkaproducerforsma.repository.OutboxMessageRepository;
@@ -41,7 +41,7 @@ import java.util.concurrent.CompletableFuture;
  * outbox-таблицу той же транзакцией; релей (KafkaOutboxRelay.dispatchPending,
  * вызываемый вручную, как это делает @Scheduled) отправляет его в Kafka и
  * помечает sentAt. Проверяется на настоящей БД и Kafka (testcontainers).
- *
+ * <p>
  * Покрываются все ветви жизненного цикла записи:
  * - атомарность «пост + событие» (откат транзакции не оставляет записи);
  * - доставка всей пачки неотправленных записей;
@@ -49,7 +49,7 @@ import java.util.concurrent.CompletableFuture;
  * - уборка давно отправленных записей;
  * - сбой отправки: запись остаётся неотправленной и уходит в следующем проходе;
  * - запись события вне транзакции запрещена (Propagation.MANDATORY).
- *
+ * <p>
  * Гарантия класса: событие либо доезжает до Kafka вместе с постом, либо
  * не появляется ни там, ни там — частичной записи не бывает.
  */
@@ -58,6 +58,8 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // Уникальное имя, чтобы не конфликтовать с сидами и другими тестами.
     private static final String NAME = "OutboxSergey";
     private static final String TOPIC = "topic-notification-user";
+    // Ожидаем ровно одно сообщение по событию: больше одного — двойная доставка.
+    private static final int EXPECTED_RECORDS = 1;
 
     @Autowired
     private AuthService authService;
@@ -87,7 +89,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // его в Kafka с тем же eventId, а запись помечается отправленной.
     @Test
     void createPostThenRelayDeliversEventToKafka() {
-        authenticateAs(NAME);
+        authenticateAs();
         Long userId = registerUser();
 
         PostRequest postDto = PostRequest.builder()
@@ -117,7 +119,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
 
         // В топике могут оказаться записи других тестов того же прогона —
         // ищем именно свою, по eventId.
-        ConsumerRecord<Long, String> record = awaitRecordByEventId(TOPIC, message.getEventId());
+        ConsumerRecord<Long, String> record = awaitRecordByEventId(message.getEventId());
         Assertions.assertEquals(userId, record.key());
         Assertions.assertTrue(record.value().contains(message.getEventId()));
         Assertions.assertTrue(record.value().contains("Описание outbox"));
@@ -128,7 +130,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // которого в БД нет.
     @Test
     void createPostRollbackLeavesNoOutboxRecord() {
-        authenticateAs(NAME);
+        authenticateAs();
         Long userId = registerUser();
 
         // Транзакция падает после записи события: откат должен убрать и пост,
@@ -149,7 +151,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // первую: три поста — три события в Kafka.
     @Test
     void relayDeliversEveryPendingEvent() {
-        authenticateAs(NAME);
+        authenticateAs();
         registerUser();
 
         for (int i = 0; i < 3; i++) {
@@ -176,7 +178,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // sentAt, запись уйдёт повторно. Дубли гасит consumer — дедуп по eventId.
     @Test
     void relayRepeatsDeliveryWhenSentAtWasNotMarked() {
-        authenticateAs(NAME);
+        authenticateAs();
         registerUser();
         createPost("Описание at-least-once");
 
@@ -185,15 +187,17 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
 
         // Первая доставка.
         relay.dispatchPending();
-        int delivered = countRecordsByEventId(eventId, 1);
+        int delivered = countRecordsByEventId(eventId);
         Assertions.assertEquals(1, delivered);
 
         // Имитация падения между send и коммитом: sentAt не проставлен.
-        jdbcTemplate.update("update outbox_messages set sent_at = null where event_id = ?", eventId);
+        // Заодно снимается захват (claimed_at) — иначе запись была бы занята
+        // «упавшим релеем» и не попала бы в следующий батч.
+        jdbcTemplate.update("update outbox_messages set sent_at = null, claimed_at = null where event_id = ?", eventId);
 
         // Следующий проход релея отправляет событие повторно.
         relay.dispatchPending();
-        delivered += countRecordsByEventId(eventId, 1);
+        delivered += countRecordsByEventId(eventId);
 
         Assertions.assertEquals(2, delivered, "Событие должно уйти в Kafka повторно");
     }
@@ -202,7 +206,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // и неотправленные — остаются. Проверяем физическое состояние таблицы.
     @Test
     void relayDeletesSentRecordsOlderThanWeek() {
-        authenticateAs(NAME);
+        authenticateAs();
         Long userId = registerUser();
 
         // Старая отправленная запись (8 дней назад) — подлежит удалению.
@@ -232,7 +236,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // проходе — релей не теряет событие из-за недоступного брокера.
     @Test
     void relayKeepsRecordUnsentWhenKafkaFails() {
-        authenticateAs(NAME);
+        authenticateAs();
         registerUser();
         createPost("Описание сбоя Kafka");
 
@@ -247,10 +251,12 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
         failed.completeExceptionally(new IOException("Брокер недоступен"));
         Mockito.when(failingTemplate.send(Mockito.anyString(), Mockito.anyLong(), Mockito.any()))
                 .thenReturn(failed);
-        // Релей вне Spring-прокси: транзакцию даём вручную.
-        KafkaOutboxRelay brokenRelay = new KafkaOutboxRelay(outboxMessageRepository, failingTemplate, objectMapper);
+        // Релей вне Spring-прокси: транзакции он ведёт сам, поэтому нужен
+        // только настоящий TransactionTemplate того же менеджера.
+        KafkaOutboxRelay brokenRelay = new KafkaOutboxRelay(outboxMessageRepository, failingTemplate, objectMapper,
+                transactionTemplate());
 
-        transactionTemplate().executeWithoutResult(status -> brokenRelay.dispatchPending());
+        brokenRelay.dispatchPending();
 
         // Запись осталась неотправленной: sentAt не проставлен.
         Assertions.assertNull(outboxMessageRepository.findById(message.getId()).orElseThrow().getSentAt(),
@@ -261,7 +267,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
 
         Assertions.assertNotNull(outboxMessageRepository.findById(message.getId()).orElseThrow().getSentAt(),
                 "Событие должно уйти при следующем проходе");
-        Assertions.assertEquals(1, countRecordsByEventId(eventId, 1));
+        Assertions.assertEquals(1, countRecordsByEventId(eventId));
     }
 
     // Запись события только ВНУТРИ бизнес-транзакции (Propagation.MANDATORY):
@@ -269,7 +275,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // бизнес-данными, ради которой он и сделан.
     @Test
     void appendOutsideTransactionIsRejected() {
-        PostCreatedEvent event = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent event = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .description("Описание mandatory")
                 .message("Сообщение mandatory")
@@ -312,7 +318,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     // Payload, который релей сумеет прочитать (обычный JSON события).
     private String validPayload(String eventId) {
         try {
-            return objectMapper.writeValueAsString(PostCreatedEvent.builder()
+            return objectMapper.writeValueAsString(PostCreatedOrChangeEvent.builder()
                     .id(1L)
                     .description("Описание payload")
                     .message("Сообщение payload")
@@ -327,30 +333,29 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
 
     // Сколько строк с таким eventId лежит в таблице outbox (физически).
     private int countOutboxRows(String eventId) {
-        Integer count = jdbcTemplate.queryForObject(
+        // count(*) всегда возвращает ровно одну строку, поэтому значение
+        // непустое: null-ветки здесь быть не может.
+        return jdbcTemplate.queryForObject(
                 "select count(*) from outbox_messages where event_id = ?", Integer.class, eventId);
-        return count == null ? 0 : count;
     }
 
     // Сколько записей outbox осталось у автора (message_key = id автора).
     private int countOutboxRowsByAuthor(Long userId) {
-        Integer count = jdbcTemplate.queryForObject(
+        return jdbcTemplate.queryForObject(
                 "select count(*) from outbox_messages where message_key = ?", Integer.class, userId);
-        return count == null ? 0 : count;
     }
 
     // Сколько постов осталось у автора (проверка отката транзакции).
     private int countPosts(Long userId) {
-        Integer count = jdbcTemplate.queryForObject(
+        return jdbcTemplate.queryForObject(
                 "select count(*) from posts where user_id = ?", Integer.class, userId);
-        return count == null ? 0 : count;
     }
 
     // Чтение топика до 10 секунд и поиск записи, содержащей eventId.
     // getSingleRecord не подходит: он требует, чтобы в топике была ровно
     // одна запись, и падает, если туда успела попасть чужая.
-    private ConsumerRecord<Long, String> awaitRecordByEventId(String topic, String eventId) {
-        kafkaConsumer.subscribe(List.of(topic));
+    private ConsumerRecord<Long, String> awaitRecordByEventId(String eventId) {
+        kafkaConsumer.subscribe(List.of(TOPIC));
         long deadline = System.currentTimeMillis() + 10_000;
         while (System.currentTimeMillis() < deadline) {
             for (ConsumerRecord<Long, String> record : kafkaConsumer.poll(Duration.ofSeconds(1))) {
@@ -359,7 +364,7 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
                 }
             }
         }
-        throw new AssertionError("Запись с eventId " + eventId + " не найдена в топике " + topic);
+        throw new AssertionError("Запись с eventId " + eventId + " не найдена в топике " + TOPIC);
     }
 
     // Ждёт, пока в топике появятся записи со всеми перечисленными eventId,
@@ -383,14 +388,18 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
         return found;
     }
 
-    // Считает записи с eventId в топике; ждёт, пока наберётся expected.
+    // Считает записи с eventId в топике; ждёт, пока наберётся ожидаемое
+    // количество (ровно одно сообщение: больше одного — уже двойная
+    // доставка, её и ловит счётчик).
     // Счётчик накапливается между вызовами: позиция потребителя после poll
     // сдвигается, поэтому повторная доставка читается следующим вызовом.
-    private int countRecordsByEventId(String eventId, int expected) {
+    // В цикле поллинг идёт по одной секунде: пока событие не пришло, ждать
+    // дальше бессмысленно, тест всё равно упадёт по таймауту.
+    private int countRecordsByEventId(String eventId) {
         kafkaConsumer.subscribe(List.of(TOPIC));
         int count = 0;
         long deadline = System.currentTimeMillis() + 10_000;
-        while (System.currentTimeMillis() < deadline && count < expected) {
+        while (System.currentTimeMillis() < deadline && count < EXPECTED_RECORDS) {
             for (ConsumerRecord<Long, String> record : kafkaConsumer.poll(Duration.ofSeconds(1))) {
                 if (record.value().contains(eventId)) {
                     count++;
@@ -400,10 +409,13 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
         return count;
     }
 
-    // Чистим за собой: пост, юзера и все outbox-записи теста.
+    // Чистим за собой: пост, юзера и outbox-записи теста.
     @AfterEach
     void cleanUp() {
-        jdbcTemplate.update("delete from outbox_messages");
+        // Удаляем только записи теста: ключ события в outbox - id автора
+        // поста, поэтому чистим по своему пользователю (а не по всей
+        // таблице - чужие строки теста не трогают).
+        jdbcTemplate.update("delete from outbox_messages where message_key in (select id from users where name = ?)", NAME);
         jdbcTemplate.update("delete from posts where user_id in (select id from users where name = ?)", NAME);
         jdbcTemplate.update("delete from followers where user_id in (select id from users where name = ?) or follower_id in (select id from users where name = ?)", NAME, NAME);
         jdbcTemplate.update("delete from friend_requests where user_id in (select id from users where name = ?) or friend_request_id in (select id from users where name = ?)", NAME, NAME);
@@ -413,9 +425,10 @@ public class OutboxRelayFlowTest extends BaseSpringTestFull {
     }
 
     // Подменяет текущего пользователя в SecurityContext (как JwtTokenFilter).
-    private void authenticateAs(String name) {
+    // Пользователь в этом тесте всегда один (NAME), поэтому параметра нет.
+    private void authenticateAs() {
         Authentication authentication = Mockito.mock(Authentication.class);
-        Mockito.doReturn(name).when(authentication).getName();
+        Mockito.doReturn(NAME).when(authentication).getName();
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);

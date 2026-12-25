@@ -1,6 +1,6 @@
 package com.utochkin.kafkaconsumerforsma.services;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaconsumerforsma.exceptions.NotificationDeliveryException;
 import com.utochkin.kafkaconsumerforsma.models.DeliveryStatus;
 import com.utochkin.kafkaconsumerforsma.models.NotificationDelivery;
@@ -69,7 +69,7 @@ class PostServiceImplTest {
     private PlatformTransactionManager transactionManager;
 
     private PostServiceImpl postService;
-    private PostCreatedEvent postDto;
+    private PostCreatedOrChangeEvent postDto;
 
     // Готовит сервис над моками и собирает тестовое событие. TransactionTemplate
     // поверх мока менеджера: транзакция «стартует», callback выполняется,
@@ -81,7 +81,7 @@ class PostServiceImplTest {
         postService = new PostServiceImpl(userRepository, deliveryRepository,
                 javaMailSender, new TransactionTemplate(transactionManager), "test@sma.local");
 
-        postDto = PostCreatedEvent.builder()
+        postDto = PostCreatedOrChangeEvent.builder()
                 .id(1L)
                 .createdAt(LocalDateTime.parse("2024-03-19T16:58"))
                 .description("Description 1")
@@ -148,7 +148,7 @@ class PostServiceImplTest {
         when(deliveryRepository.findByEventIdAndStatusOrderByCreatedAtAsc(EVENT_ID, DeliveryStatus.PENDING))
                 .thenReturn(List.of(pending(FOLLOWER_EMAIL)));
         when(userRepository.findFollowerEmails(AUTHOR_ID)).thenReturn(List.of(FOLLOWER_EMAIL));
-        PostCreatedEvent postDtoWithoutDate = PostCreatedEvent.builder()
+        PostCreatedOrChangeEvent postDtoWithoutDate = PostCreatedOrChangeEvent.builder()
                 .description("Description")
                 .message("Message")
                 .eventId(EVENT_ID)
@@ -308,7 +308,10 @@ class PostServiceImplTest {
 
         ArgumentCaptor<SimpleMailMessage> mailCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(javaMailSender).send(mailCaptor.capture());
+        // getSubject() помечен в Spring как @Nullable (тема может не быть
+        // задана), поэтому сначала проверяем, что тема есть.
         String subject = mailCaptor.getValue().getSubject();
+        Assertions.assertNotNull(subject, "Письмо должно содержать тему");
         Assertions.assertFalse(subject.contains("\r"),
                 "Тема не должна содержать CR: " + subject);
         Assertions.assertFalse(subject.contains("\n"),
@@ -348,7 +351,11 @@ class PostServiceImplTest {
 
         ArgumentCaptor<SimpleMailMessage> mailCaptor = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(javaMailSender, times(1)).send(mailCaptor.capture());
-        Assertions.assertEquals(1, mailCaptor.getValue().getTo().length);
-        Assertions.assertEquals("x@y.z", mailCaptor.getValue().getTo()[0]);
+        // getTo() помечен в Spring как @Nullable (получателей может не быть),
+        // поэтому сначала проверяем, что адресат есть.
+        String[] recipients = mailCaptor.getValue().getTo();
+        Assertions.assertNotNull(recipients, "Письмо должно содержать получателя");
+        Assertions.assertEquals(1, recipients.length);
+        Assertions.assertEquals("x@y.z", recipients[0]);
     }
 }

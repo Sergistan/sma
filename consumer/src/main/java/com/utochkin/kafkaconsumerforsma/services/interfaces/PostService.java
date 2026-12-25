@@ -1,6 +1,6 @@
 package com.utochkin.kafkaconsumerforsma.services.interfaces;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 
 /**
  * Контракт consumer'а: уведомление подписчиков о новом посте автора.
@@ -8,5 +8,5 @@ import com.utochkin.common.dto.PostCreatedEvent;
 public interface PostService {
 
     // Уведомление подписчиков автора о новом посте: id автора и само событие.
-    void notifySubscribersAboutPost(Long authorId, PostCreatedEvent event);
+    void notifySubscribersAboutPost(Long authorId, PostCreatedOrChangeEvent event);
 }

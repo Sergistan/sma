@@ -1,52 +1,55 @@
 databaseChangeLog:
   - include:
       file: /tables/users.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/posts.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/friends.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/friend_requests.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/chats.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/messages.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/users_chats.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/followers.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/create_users.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/alter_chats.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/alter_schema.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/outbox.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/notification_deliveries.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/drop_image_link.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/alter_join_tables.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/alter_messages_fk.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
   - include:
       file: /tables/alter_users_chats.sql
-      relativeToChangeLogFile: true
+      relativeToChangelogFile: true
+  - include:
+      file: /tables/alter_outbox_claim.sql
+      relativeToChangelogFile: true
