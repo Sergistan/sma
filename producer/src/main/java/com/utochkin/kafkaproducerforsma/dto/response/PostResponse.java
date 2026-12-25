@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 /**
  * Ответ с данными поста. Внутренних полей (имя объекта картинки в хранилище,
  * eventId события) здесь нет — они живут только в Kafka-событии
- * PostCreatedEvent. imageLink перевыпускается при каждой выдаче, потому что
+ * PostCreatedOrChangeEvent. imageLink перевыпускается при каждой выдаче, потому что
  * presigned-ссылка протухает.
  */
 @Data

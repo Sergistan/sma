@@ -8,7 +8,7 @@ import com.utochkin.kafkaproducerforsma.dto.response.MyChatResponse;
 import com.utochkin.kafkaproducerforsma.exceptions.ForbiddenException;
 import com.utochkin.kafkaproducerforsma.exceptions.BadInputDataException;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import com.utochkin.kafkaproducerforsma.security.JwtTokenProvider;
 import com.utochkin.kafkaproducerforsma.services.interfaces.ChatService;
 import io.minio.MinioClient;
@@ -40,7 +40,6 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -170,11 +169,11 @@ class ChatControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chats/" + chatResponse.getId() + "/last-message"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Последнее сообщение в чате: Msg"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.text").value("Msg"));
     }
 
-    // Пустой чат отдаёт понятный текст вместо «null»: клиент не должен
-    // показывать пользователю строку с null в интерфейсе.
+    // Пустой чат отдаёт null в поле text: клиент не должен показывать
+    // пользователю строку с null в интерфейсе.
     @Test
     @WithMockUser(roles = "USER")
     void getLastMessageFromChatWhenEmpty() throws Exception {
@@ -183,7 +182,7 @@ class ChatControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chats/1/last-message"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("В чате ещё нет сообщений"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.text").value(org.hamcrest.Matchers.nullValue()));
     }
 
     // Последнее сообщение чужого чата недоступно: 403 защищает переписку
@@ -250,7 +249,8 @@ class ChatControllerTest {
                         .content(asJsonString(createChatRequest))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isCreated())
-                .andExpect(content().string("Чат с id = 1 создан между пользователями с id = 1 и 2"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Чат с id = 1 создан между пользователями с id = 1 и 2"));
     }
 
     // Создание чата без участия текущего пользователя запрещено: 403 не даёт
@@ -341,7 +341,8 @@ class ChatControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/chats/" + chatResponse.getId()))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Чат с id = 1 удалён!"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Чат с id = 1 удалён!"));
     }
 
     // Удаление чужого чата запрещено: 403 защищает чат от постороннего участника.
@@ -400,7 +401,8 @@ class ChatControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/chats/" + chatResponse.getId() + "/members"))
                 .andExpect(status().isCreated())
-                .andExpect(content().string("Пользователь с id = 2 вернулся в чат с id = 1"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(2))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пользователь с id = 2 вернулся в чат с id = 1"));
     }
 
     // Пригласить постороннего (не-друга) в чат нельзя: 403 не даёт расширить
@@ -480,7 +482,8 @@ class ChatControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/chats/" + chatResponse.getId() + "/members"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Пользователь с id = 1 покинул чат с id = 1"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пользователь с id = 1 покинул чат с id = 1"));
     }
 
     // Выход из чужого чата запрещён: 403 не позволяет менять чужой состав участников.

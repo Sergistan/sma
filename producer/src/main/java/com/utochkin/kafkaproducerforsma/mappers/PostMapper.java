@@ -1,6 +1,6 @@
 package com.utochkin.kafkaproducerforsma.mappers;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.models.Post;
@@ -23,16 +23,22 @@ public interface PostMapper {
 
     // Сущность -> ответ; имя автора достаётся из post.user, ссылку на картинку
     // проставляет сервис.
-    @Mapping(target = "authorName", expression = "java(post.getUser().getName())")
+    //
+    // post.getUser() может быть null: у поста удалённого автора user_id
+    // обнуляется (FK ON DELETE SET NULL). Без проверки на null такое выражение
+    // роняло бы весь ответ 500-м — вместе со всей лентой, где есть такой пост.
+    @Mapping(target = "authorName", expression = "java(post.getUser() == null ? null : post.getUser().getName())")
     @Mapping(target = "imageLink", ignore = true)
     PostResponse toResponse(Post post);
 
     // Сущность -> Kafka-событие: в отличие от ответа, событие несёт внутреннее
     // имя объекта картинки (imageName) и eventId для дедупликации в consumer'е.
-    @Mapping(target = "authorName", expression = "java(post.getUser().getName())")
+    // Автор здесь тоже может отсутствовать (удалённый пользователь) — та же
+    // проверка на null, что и в toResponse.
+    @Mapping(target = "authorName", expression = "java(post.getUser() == null ? null : post.getUser().getName())")
     @Mapping(target = "imageLink", ignore = true)
     @Mapping(target = "eventId", ignore = true)
-    PostCreatedEvent toEvent(Post post);
+    PostCreatedOrChangeEvent toEvent(Post post);
 
     // Запрос -> сущность; пользователь и картинка назначаются в сервисе.
     // id игнорируется: пост не может получить id из запроса клиента —

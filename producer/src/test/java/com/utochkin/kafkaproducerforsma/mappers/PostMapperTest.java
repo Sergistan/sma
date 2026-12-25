@@ -1,10 +1,10 @@
 package com.utochkin.kafkaproducerforsma.mappers;
 
-import com.utochkin.common.dto.PostCreatedEvent;
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
 import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.models.Post;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -16,7 +16,7 @@ import java.time.LocalDateTime;
  * контракт — update: правка переносит только текст запроса, служебные поля
  * (id, createdAt, imageName, user) остаются нетронутыми — иначе created_at
  * сбрасывался бы при каждой правке и пост «прыгал» в начало ленты.
- *
+ * <p>
  * Отдельно проверяется разница между ответом и Kafka-событием: ответ несёт
  * ссылку на картинку (её выдаёт сервис), а событие — внутреннее имя объекта
  * в хранилище. Ссылка в событии игнорируется: presigned-ссылка протухает,
@@ -110,7 +110,7 @@ class PostMapperTest {
                 .user(User.builder().id(1L).name("Sergey").build())
                 .build();
 
-        PostCreatedEvent event = postMapper.toEvent(post);
+        PostCreatedOrChangeEvent event = postMapper.toEvent(post);
 
         Assertions.assertEquals(1L, event.getId());
         Assertions.assertEquals("Description", event.getDescription());

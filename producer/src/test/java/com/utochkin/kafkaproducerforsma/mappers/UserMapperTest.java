@@ -2,8 +2,8 @@ package com.utochkin.kafkaproducerforsma.mappers;
 
 import com.utochkin.kafkaproducerforsma.dto.request.RegisterRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.UserResponse;
-import com.utochkin.kafkaproducerforsma.models.Role;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.Role;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;

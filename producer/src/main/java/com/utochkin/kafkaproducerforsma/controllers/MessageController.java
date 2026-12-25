@@ -38,11 +38,15 @@ public class MessageController {
     // всем подряд: трафик видят только участники этого чата.
     private final SimpMessagingTemplate messagingTemplate;
 
+    // Ответ health-check'а: страница start.html грузит именно его, чтобы
+    // убедиться, что STOMP-эндпоинт живой.
+    private static final String START_RESPONSE = "start";
+
     // Проверка живости STOMP-эндпоинта: ответ приходит, если соединение
     // и обработчик настроены правильно.
     @GetMapping("/start")
     public String start() {
-        return "start";
+        return START_RESPONSE;
     }
 
     // Имя отправителя — это subject JWT (principal.getName()): подменить

@@ -7,7 +7,7 @@ import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
 import com.utochkin.kafkaproducerforsma.dto.response.UpdateMessageResponse;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.Message;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import org.mapstruct.*;
 
 import java.time.LocalDateTime;
@@ -48,14 +48,19 @@ public interface MessageMapper {
 
     // Поле sentAt маппится из сущности автоматически по имени поля: генерировать
     // его заново нельзя, иначе каждый ответ возвращал бы текущее время.
-    @Mapping(target = "chatId", expression = "java(message.getChat().getId())")
-    @Mapping(target = "senderName", expression = "java(message.getSender().getName())")
+    //
+    // chat и sender могут быть null: у сообщения удалённого автора sender_id
+    // обнуляется (FK ON DELETE SET NULL), а «сиротское» сообщение без чата
+    // отклоняется сервисом. Поэтому и чат, и отправитель проверяются на null:
+    // иначе одно такое сообщение роняло бы 500-м всю историю чата.
+    @Mapping(target = "chatId", expression = "java(message.getChat() == null ? null : message.getChat().getId())")
+    @Mapping(target = "senderName", expression = "java(message.getSender() == null ? null : message.getSender().getName())")
     MessageResponse toResponse(Message message);
 
     // Признак успешного редактирования выставляет сервис, а не маппер.
     @Mapping(target = "updatedText", expression = "java(message.getText())")
-    @Mapping(target = "chatId", expression = "java(message.getChat().getId())")
-    @Mapping(target = "senderName", expression = "java(message.getSender().getName())")
+    @Mapping(target = "chatId", expression = "java(message.getChat() == null ? null : message.getChat().getId())")
+    @Mapping(target = "senderName", expression = "java(message.getSender() == null ? null : message.getSender().getName())")
     @Mapping(target = "updated", ignore = true)
     UpdateMessageResponse toUpdateResponse(Message message);
 

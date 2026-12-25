@@ -3,7 +3,7 @@ package com.utochkin.kafkaproducerforsma.mappers;
 import com.utochkin.kafkaproducerforsma.dto.response.ChatResponse;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
@@ -14,11 +14,11 @@ import java.util.List;
 
 /**
  * Юнит-тесты генерируемой MapStruct-реализации маппера чатов.
- *
+ * <p>
  * Состав чата ограничен доменом: createChat создаёт чат на двоих, joinChat
  * возвращает в чат только того, кто его покинул, leaveChat помечает участие
  * статусом LEFT. Поэтому в тестах — один или два участника, как в жизни.
- *
+ * <p>
  * Главный контракт — memberIds отдаются в детерминированном порядке (по id),
  * а не в случайном порядке обхода множества, и содержат только активных
  * участников: вышедший из чата в ответе не отображается.

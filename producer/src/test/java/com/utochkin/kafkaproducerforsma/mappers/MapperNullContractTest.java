@@ -1,18 +1,22 @@
 package com.utochkin.kafkaproducerforsma.mappers;
 
+import com.utochkin.common.dto.PostCreatedOrChangeEvent;
+import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
 import com.utochkin.kafkaproducerforsma.dto.response.MyChatResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
+import com.utochkin.kafkaproducerforsma.dto.response.UpdateMessageResponse;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.Message;
 import com.utochkin.kafkaproducerforsma.models.ParticipantStatus;
 import com.utochkin.kafkaproducerforsma.models.Post;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
 
 /**
  * Контракт мапперов на null-входе.
- *
+ * <p>
  * MapStruct по умолчанию не мапит null: метод возвращает null, если
  * источник null, а частичное обновление (update) не трогает цель, если
  * запрос null. Это защита от NPE в сервисах, которые зовут маппер
@@ -66,6 +70,39 @@ class MapperNullContractTest {
         Assertions.assertNotNull(response);
         Assertions.assertEquals(ParticipantStatus.ACTIVE, response.getStatus());
         Assertions.assertNull(response.getMemberIds());
+    }
+
+    // Пост без автора (у удалённого пользователя user_id обнуляется) не роняет
+    // маппинг: authorName приходит null, а не NPE. Без проверки null одно
+    // такое выражение уронило бы всю ленту постов.
+    @Test
+    void postMapperHandlesPostWithoutAuthor() {
+        Post orphan = Post.builder().id(1L).description("Описание").message("Сообщение").build();
+
+        PostResponse response = postMapper.toResponse(orphan);
+        PostCreatedOrChangeEvent event = postMapper.toEvent(orphan);
+
+        Assertions.assertNotNull(response);
+        Assertions.assertNull(response.getAuthorName());
+        Assertions.assertNotNull(event);
+        Assertions.assertNull(event.getAuthorName());
+    }
+
+    // Сообщение без чата и без отправителя (сироты) тоже не роняют маппинг:
+    // чат и отправитель проверяются на null.
+    @Test
+    void messageMapperHandlesMessageWithoutChatAndSender() {
+        Message orphan = Message.builder().id(1L).text("Текст").build();
+
+        MessageResponse response = messageMapper.toResponse(orphan);
+        UpdateMessageResponse updateResponse = messageMapper.toUpdateResponse(orphan);
+
+        Assertions.assertNotNull(response);
+        Assertions.assertNull(response.getChatId());
+        Assertions.assertNull(response.getSenderName());
+        Assertions.assertNotNull(updateResponse);
+        Assertions.assertNull(updateResponse.getChatId());
+        Assertions.assertNull(updateResponse.getSenderName());
     }
 
     // Null-источник -> null-результат во всех методах маппера пользователей:

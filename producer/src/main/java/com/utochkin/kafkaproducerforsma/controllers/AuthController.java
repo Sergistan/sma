@@ -2,6 +2,7 @@ package com.utochkin.kafkaproducerforsma.controllers;
 
 
 import com.utochkin.kafkaproducerforsma.dto.request.LoginRequest;
+import com.utochkin.kafkaproducerforsma.dto.request.RefreshRequest;
 import com.utochkin.kafkaproducerforsma.dto.request.RegisterRequest;
 import com.utochkin.kafkaproducerforsma.dto.response.ErrorResponse;
 import com.utochkin.kafkaproducerforsma.dto.response.TokenResponse;
@@ -70,17 +71,20 @@ public class AuthController {
 
     // Обмен refresh-токена на новую пару: клиент продлевает сессию после
     // истечения access-токена, не вводя пароль заново.
+    // Тело запроса — объект с полем refreshToken (RefreshRequest), а не
+    // «голая» строка: формат без названия поля трудно описать в Swagger.
     @PostMapping("/refresh")
     @Operation(summary = "Обновление токена аутентификации и токена обновления")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Успешное обновление токена", content = @Content(mediaType = "application/json", schema = @Schema(implementation = TokenResponse.class))),
+            @ApiResponse(responseCode = "400", description = "Некорректный запрос (пустой refresh-токен)", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<TokenResponse> refresh(@RequestBody @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(schema = @Schema(implementation = String.class),
-            examples = @ExampleObject("$2a$12$5lWa/FKZ925t3p.QDvj/oeo38ot7Lna9vhhiCYCOBv8YV0h2uN/5q"), encoding = @Encoding(name = "refreshToken", contentType = "application/json")),
-            description = "Обновление токена аутентификации и токена обновления (необходимо ввести текущий refreshToken)", required = true)  String refreshToken) {
-        TokenResponse refresh = authService.refresh(refreshToken);
+    public ResponseEntity<TokenResponse> refresh(@RequestBody @Valid @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(schema = @Schema(implementation = RefreshRequest.class),
+            examples = @ExampleObject("{\"refreshToken\": \"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJTZXJneWV5IiwidHlwIjoicmVmcmVzaCJ9.подпись\"}"), encoding = @Encoding(name = "refreshRequest", contentType = "application/json")),
+            description = "Текущий refresh-токен, выданный при логине или предыдущем обновлении", required = true) RefreshRequest refreshRequest) {
+        TokenResponse refresh = authService.refresh(refreshRequest.getRefreshToken());
         return ResponseEntity.ok(refresh);
     }
 }

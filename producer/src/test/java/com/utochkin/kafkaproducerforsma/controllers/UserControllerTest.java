@@ -31,7 +31,6 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -82,7 +81,8 @@ class UserControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/users/" + recipientId + "/friend-requests"))
                 .andExpect(status().isCreated())
-                .andExpect(content().string("Пользователь с id = 1 отправил заявку в друзья пользователю с id = 2"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пользователь с id = 1 отправил заявку в друзья пользователю с id = 2"));
     }
 
     // Заявка самому себе отклоняется с 400: правило «нельзя дружить с собой»
@@ -125,7 +125,8 @@ class UserControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .put("/api/v1/users/" + requesterId + "/friend-requests"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Пользователь с id = 2 принял заявку в друзья от пользователя с id = 1"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(2))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пользователь с id = 2 принял заявку в друзья от пользователя с id = 1"));
     }
 
     // Принятие несуществующей заявки даёт 400 с текстом ошибки: клиенту
@@ -154,7 +155,8 @@ class UserControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/users/" + requesterId + "/friend-requests"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Пользователь с id = 2 отклонил заявку в друзья от пользователя с id = 1"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(2))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пользователь с id = 2 отклонил заявку в друзья от пользователя с id = 1"));
     }
 
     // Отклонение несуществующей заявки даёт 400 с текстом ошибки: клиенту
@@ -183,7 +185,8 @@ class UserControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/users/me/following/" + userId))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Пользователь с id = 1 отписался от пользователя с id = 2"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пользователь с id = 1 отписался от пользователя с id = 2"));
     }
 
     // Отписка, когда подписки нет, даёт 400: повторная отписка — это ошибка
@@ -212,7 +215,8 @@ class UserControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/users/" + friendId + "/friends"))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Пользователь с id = 1 удалил из друзей пользователя с id = 2"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пользователь с id = 1 удалил из друзей пользователя с id = 2"));
     }
 
     // Удаление несуществующего друга даёт 400 с текстом ошибки: клиенту

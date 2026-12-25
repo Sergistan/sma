@@ -2,6 +2,7 @@ package com.utochkin.kafkaproducerforsma.controllers;
 
 
 import com.utochkin.kafkaproducerforsma.dto.request.PostRequest;
+import com.utochkin.kafkaproducerforsma.dto.response.ActionResponse;
 import com.utochkin.kafkaproducerforsma.dto.response.ErrorResponse;
 import com.utochkin.kafkaproducerforsma.dto.response.PostResponse;
 import com.utochkin.kafkaproducerforsma.services.interfaces.PostService;
@@ -96,15 +97,15 @@ public class PostController {
     @DeleteMapping("/{postId}")
     @Operation(summary = "Удаление поста по id")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Пост удалён", content = @Content(schema = @Schema(implementation = String.class),
-                    examples = @ExampleObject("Пост с id = 1 удалён!"))),
+            @ApiResponse(responseCode = "200", description = "Пост удалён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ActionResponse.class),
+                    examples = @ExampleObject("{\"id\": 1, \"message\": \"Пост с id = 1 удалён!\"}"))),
             @ApiResponse(responseCode = "401", description = "Требуется аутентификация"),
             @ApiResponse(responseCode = "404", description = "Не найдено", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Доступ запрещён", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public ResponseEntity<String> deletePost(@PathVariable @Parameter(name = "postId", description = "ID поста", in = ParameterIn.PATH, example = "1") Long postId) {
+    public ResponseEntity<ActionResponse> deletePost(@PathVariable @Parameter(name = "postId", description = "ID поста", in = ParameterIn.PATH, example = "1") Long postId) {
         Long idDeletedPost = postService.deletePost(postId);
-        return ResponseEntity.ok(String.format("Пост с id = %d удалён!", idDeletedPost));
+        return ResponseEntity.ok(new ActionResponse(idDeletedPost, String.format("Пост с id = %d удалён!", idDeletedPost)));
     }
 
     // Лента отдаётся постранично и сортируется по created_at: направление
@@ -122,7 +123,10 @@ public class PostController {
                                                  in = ParameterIn.QUERY, example = "2") int size,
                                                  @RequestParam(defaultValue = "true") @Parameter(name = "isSortAsDesc", description = "Сортировка по времени создания постов (true - по убыванию, false - по возрастанию)",
                                                  in = ParameterIn.QUERY, example = "true") boolean isSortAsDesc) {
-        Sort sortByCreatedAt = isSortAsDesc ? Sort.by("created_at").descending() : Sort.by("created_at");
+        // Сортировка — по СВОЙСТВУ сущности (createdAt), не по имени колонки
+        // из БД: запрос ленты на JPQL, и имя свойства одно и то же здесь,
+        // в запросе и в тестах.
+        Sort sortByCreatedAt = isSortAsDesc ? Sort.by("createdAt").descending() : Sort.by("createdAt");
         Pageable pageable = PageRequest.of(page, size, sortByCreatedAt);
         return ResponseEntity.ok(postService.getFeed(pageable));
     }

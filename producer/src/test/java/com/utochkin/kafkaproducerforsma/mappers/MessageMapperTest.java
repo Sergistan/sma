@@ -6,7 +6,7 @@ import com.utochkin.kafkaproducerforsma.dto.response.MessageResponse;
 import com.utochkin.kafkaproducerforsma.dto.response.UpdateMessageResponse;
 import com.utochkin.kafkaproducerforsma.models.Chat;
 import com.utochkin.kafkaproducerforsma.models.Message;
-import com.utochkin.kafkaproducerforsma.models.User;
+import com.utochkin.common.entity.User;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;

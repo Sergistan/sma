@@ -47,7 +47,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -347,7 +346,8 @@ class PostControllerTest {
         mvc.perform(MockMvcRequestBuilders
                         .delete("/api/v1/posts/" + deletedPostResponse.getId()))
                 .andExpect(status().isOk())
-                .andExpect(content().string("Пост с id = 1 удалён!"));
+                .andExpect(MockMvcResultMatchers.jsonPath("$.id").value(1))
+                .andExpect(MockMvcResultMatchers.jsonPath("$.message").value("Пост с id = 1 удалён!"));
     }
 
     // Удаление чужого поста запрещено: 403 не позволяет постороннему
@@ -418,8 +418,9 @@ class PostControllerTest {
     }
 
     // Лента с сортировкой по возрастанию (isSortAsDesc=false): контроллер
-    // собирает Sort по created_at БЕЗ .descending(). Направление уходит в сервис
-    // внутри Pageable, поэтому проверяем Pageable, а не только HTTP-ответ.
+    // собирает Sort по свойству сущности createdAt БЕЗ .descending().
+    // Направление уходит в сервис внутри Pageable, поэтому проверяем Pageable,
+    // а не только HTTP-ответ.
     @Test
     @WithMockUser(roles = "USER")
     void getFeedSortsAscendingWhenIsSortAsDescIsFalse() throws Exception {
@@ -439,8 +440,8 @@ class PostControllerTest {
         Assertions.assertEquals(0, pageable.getPageNumber());
         Assertions.assertEquals(2, pageable.getPageSize());
 
-        Sort.Order order = pageable.getSort().getOrderFor("created_at");
-        Assertions.assertNotNull(order, "Сортировка ленты должна идти по created_at");
+        Sort.Order order = pageable.getSort().getOrderFor("createdAt");
+        Assertions.assertNotNull(order, "Сортировка ленты должна идти по createdAt");
         Assertions.assertEquals(Sort.Direction.ASC, order.getDirection());
         Assertions.assertFalse(order.isDescending(), "При isSortAsDesc=false сортировка должна быть по возрастанию");
     }

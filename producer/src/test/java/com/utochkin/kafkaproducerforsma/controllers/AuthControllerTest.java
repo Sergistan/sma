@@ -174,7 +174,7 @@ class AuthControllerTest {
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/refresh")
-                        .content("REFRESH_TOKEN_USER1")
+                        .content("{\"refreshToken\": \"REFRESH_TOKEN_USER1\"}")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
@@ -182,6 +182,18 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.name").value("Sergey"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.accessToken").value("TOKEN_USER1"))
                 .andExpect(MockMvcResultMatchers.jsonPath("$.refreshToken").value("NEW_REFRESH_TOKEN_USER1"));
+    }
+
+    // Пустой refresh-токен отклоняется валидацией тела запроса: 400, а не
+    // попытка обновить токен по пустой строке.
+    @Test
+    void refreshWithBlankTokenIsBadRequest() throws Exception {
+        mvc.perform(MockMvcRequestBuilders
+                        .post("/api/v1/auth/refresh")
+                        .content("{\"refreshToken\": \"\"}")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest());
     }
 
     // Невалидный или истёкший refresh-токен даёт 403: клиенту нужен явный
@@ -192,7 +204,7 @@ class AuthControllerTest {
 
         mvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/auth/refresh")
-                        .content("REFRESH_TOKEN_USER1")
+                        .content("{\"refreshToken\": \"REFRESH_TOKEN_USER1\"}")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden())
