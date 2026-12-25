@@ -53,7 +53,7 @@ public class PostServiceImpl implements PostService {
     private final PostRepository postRepository;
     // Хранение картинок инкапсулировано в отдельном сервисе.
     private final ImageStorageService imageStorageService;
-    // Outbox: событие коммитится атомарно с постом, шлёт его релей.
+    // Событие коммитится атомарно с постом (outbox), его шлёт релей.
     private final OutboxService outboxService;
     // Общая проверка прав администратора (одна на User/Chat/Post сервисы).
     private final AdminAccessChecker adminAccessChecker;
@@ -211,13 +211,25 @@ public class PostServiceImpl implements PostService {
     // транзакции, и откат оставил бы её в RustFS навсегда. afterCompletion
     // вызывается в любом финале транзакции — удаляем файл только при откате.
     // Spring сам ловит исключения из afterCompletion, но пишет общий безымянный
-    // лог; свой try/catch добавляет имя файла и бизнес-контекст. Вне
-    // транзакции (юнит-тесты) файла ещё нет — чистить нечего.
+    // лог; свой try/catch добавляет имя файла и бизнес-контекст.
+    //
+    // Проверка isSynchronizationActive() отвечает на вопрос «есть ли сейчас
+    // транзакция, к которой можно прицепить хук afterCompletion». Транзакции
+    // нет (в юнит-тестах сервис создают напрямую, минуя Spring-прокси)
+    // → отката не будет → условие «транзакция откатилась» никогда не
+    // наступит → компенсировать нечего, поэтому выходим сразу.
+    // Удалять файл здесь нельзя: он только что загружен (resolveImageName)
+    // и через пару строк будет привязан к посту — пост остался бы со
+    // ссылкой на несуществующий объект. То есть здесь действие УСЛОВНОЕ
+    // (удалять, только если откат) — в отличие от deleteImageAfterCommit.
     private void registerImageCleanupOnRollback(String fileName) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            // Финал транзакции при откате: картинка удаляется из хранилища
+            // только если коммита не было — иначе пост остался бы со ссылкой
+            // на уже удалённый объект.
             @Override
             public void afterCompletion(int status) {
                 if (status != TransactionSynchronization.STATUS_COMMITTED) {
@@ -236,13 +248,21 @@ public class PostServiceImpl implements PostService {
     // оставлять пост со ссылкой на уже удалённый файл. Spring сам глотает
     // исключения из afterCompletion и пишет общий лог; свой try/catch
     // добавляет имя файла и смысл — иначе «сирота» осталась бы безымянной.
-    // Вне транзакции (юнит-тесты) удаляем сразу — как при старом поведении.
+    //
+    // Здесь действие БЕЗУСЛОВНОЕ (файл обязан исчезнуть из хранилища):
+    // от транзакции зависит только момент удаления, а не сам факт. Поэтому
+    // при отсутствии транзакции (юнит-тесты) удаляем сразу — «после коммита»
+    // не наступит никогда, и старая картинка осиротела бы в RustFS навсегда.
+    // Откат, наоборот, удаление отменяет: пост ещё ссылается на файл.
     private void deleteImageAfterCommit(String fileName) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             imageStorageService.deleteImage(fileName);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            // Финал транзакции после коммита: картинка удаляется из хранилища
+            // только если изменения зафиксированы — при откате пост ещё
+            // ссылается на файл.
             @Override
             public void afterCompletion(int status) {
                 if (status == TransactionSynchronization.STATUS_COMMITTED) {

@@ -40,6 +40,8 @@ import java.util.List;
 public class ChatController {
     private final ChatService chatService;
 
+    // Чат отдаётся только его участникам: проверка участия выполняется
+    // в сервисе, постороннему придёт 403.
     @GetMapping("/{chatId}")
     @Operation(summary = "Получение чата по id")
     @ApiResponses(value = {
@@ -52,6 +54,8 @@ public class ChatController {
         return ResponseEntity.ok(chatService.getChatById(chatId));
     }
 
+    // Последнее сообщение берётся из денормализованного поля чата,
+    // поэтому отдельный запрос к истории сообщений не нужен.
     @GetMapping("/{chatId}/last-message")
     @Operation(summary = "Получение последнего сообщения в чате по id чата")
     @ApiResponses(value = {
@@ -69,6 +73,11 @@ public class ChatController {
                 : String.format("Последнее сообщение в чате: %s", lastMessage));
     }
 
+    // Между парой пользователей чат создаётся один раз: повторный запрос
+    // не создаст второй чат, а вернёт существующий.
+    // Аннотация Swagger @RequestBody (описание тела запроса в Swagger UI)
+    // указывается полным именем: одноимённую аннотацию Spring уже импортировал,
+    // и обе с одним коротким именем в одном файле не уживаются.
     @PostMapping
     @Operation(summary = "Создание чата")
     @ApiResponses(value = {
@@ -85,6 +94,8 @@ public class ChatController {
         return ResponseEntity.status(HttpStatus.CREATED).body(String.format("Чат с id = %s создан между пользователями с id = %s и %s", chatCreated.getId(), request.getFirstUserId(), request.getSecondUserId()));
     }
 
+    // Удалить чат может любой его участник, в том числе вышедший:
+    // вместе с чатом удаляется и история сообщений.
     @DeleteMapping("/{chatId}")
     @Operation(summary = "Удаление чата по id")
     @ApiResponses(value = {
@@ -99,6 +110,8 @@ public class ChatController {
         return ResponseEntity.ok(String.format("Чат с id = %d удалён!", chatId));
     }
 
+    // Вернуться в чат может только тот, кто его покинул: посторонний
+    // в чат не вступает.
     @PostMapping("/{chatId}/members")
     @Operation(summary = "Возврат текущего пользователя в чат, из которого он вышел")
     @ApiResponses(value = {
@@ -114,6 +127,8 @@ public class ChatController {
         return ResponseEntity.status(HttpStatus.CREATED).body(String.format("Пользователь с id = %s вернулся в чат с id = %s", userId, chatId));
     }
 
+    // Выход не удаляет чат: у него есть второй участник, а вышедший
+    // может вернуться с прежней историей.
     @DeleteMapping("/{chatId}/members")
     @Operation(summary = "Выход текущего пользователя из чата")
     @ApiResponses(value = {
@@ -128,6 +143,8 @@ public class ChatController {
         return ResponseEntity.ok(String.format("Пользователь с id = %s покинул чат с id = %s", userId, chatId));
     }
 
+    // Список включает и чаты, из которых пользователь вышел:
+    // так можно найти id чата и вернуться в него.
     @GetMapping("/my")
     @Operation(summary = "Список чатов текущего пользователя (включая чаты, из которых он вышел)")
     @ApiResponses(value = {
@@ -141,6 +158,8 @@ public class ChatController {
         return ResponseEntity.ok(chatService.getMyChats(pageable));
     }
 
+    // Служебный список всех чатов: доступен только администратору,
+    // проверка роли выполняется аннотацией @PreAuthorize.
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Получение всех существующих чатов между пользователями (доступно только пользователям с ролью ADMIN)")
@@ -155,6 +174,7 @@ public class ChatController {
         return ResponseEntity.ok(chatService.getAllChats(pageable));
     }
 
+    // История отдаётся постранично: большие чаты не загружаются целиком.
     @GetMapping("/{chatId}/messages")
     @Operation(summary = "Получение истории сообщений в чате между пользователями постранично")
     @ApiResponses(value = {

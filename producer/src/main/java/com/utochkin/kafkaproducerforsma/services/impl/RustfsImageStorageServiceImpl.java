@@ -42,6 +42,8 @@ public class RustfsImageStorageServiceImpl implements ImageStorageService {
     // не блокировало подъём всего приложения.
     private volatile boolean bucketReady = false;
 
+    // Два клиента RustFS: обычный работает с внутренним endpoint (загрузка
+    // и удаление), presign-клиент — с внешним (подпись ссылок для браузера).
     public RustfsImageStorageServiceImpl(@Qualifier("rustfsClient") MinioClient rustfsClient,
                                          @Qualifier("presignRustfsClient") MinioClient presignRustfsClient,
                                          RustfsProperties rustfsProperties) {
@@ -60,7 +62,8 @@ public class RustfsImageStorageServiceImpl implements ImageStorageService {
         requireValidImage(file);
         createBucketOnce();
         String fileName = generateFileName(file);
-        // try-with-resources: стрим закроется даже при ошибке putObject.
+        // Освобождение ресурса (try-with-resources): стрим закроется даже при
+        // ошибке putObject.
         // Размер — из MultipartFile.getSize(): available() — лишь оценка
         // байтов без блокировки, а не размер файла.
         try (InputStream inputStream = file.getInputStream()) {
@@ -98,7 +101,7 @@ public class RustfsImageStorageServiceImpl implements ImageStorageService {
         }
     }
 
-    // image/jpg — нестандартный MIME (стандарт — image/jpeg), но его шлют
+    // MIME image/jpg — нестандартный (стандарт — image/jpeg), но его шлют
     // многие клиенты: лояльно принимаем.
     private boolean isSupportedContentType(String contentType) {
         return contentType.equals("image/png")
@@ -106,7 +109,7 @@ public class RustfsImageStorageServiceImpl implements ImageStorageService {
                 || contentType.equals("image/jpeg");
     }
 
-    // UUID в имени исключает коллизии и перезапись чужих картинок.
+    // Имя объекта — UUID: это исключает коллизии и перезапись чужих картинок.
     // Расширение берётся из уже проверенного Content-Type:
     // originalFilename контролируется клиентом (может быть null или нести
     // мусор) и на уникальность не влияет.
@@ -149,7 +152,7 @@ public class RustfsImageStorageServiceImpl implements ImageStorageService {
         }
     }
 
-    // putObject стримом: точный size из MultipartFile, partSize -1 —
+    // Потоковая загрузка (putObject): точный size из MultipartFile, partSize -1 —
     // SDK вычисляет размер части сам (для стрима это допустимо).
     private void saveImage(final InputStream inputStream, final long size, final String fileName) {
         try {
@@ -163,7 +166,7 @@ public class RustfsImageStorageServiceImpl implements ImageStorageService {
         }
     }
 
-    // Presigned-ссылка живёт ограниченное время — хранить её в БД бессрочно
+    // Ссылка Presigned живёт ограниченное время — хранить её в БД бессрочно
     // нельзя, ссылка протухнет (известный долг проекта). Подписывается
     // внешним адресом хранилища, чтобы ссылка открывалась с хоста.
     // Подпись локальная (HMAC, без сетевого вызова), но ошибки ключей и
@@ -181,8 +184,9 @@ public class RustfsImageStorageServiceImpl implements ImageStorageService {
         }
     }
 
-    // removeObject основным клиентом (внутренний endpoint). S3-удаление
-    // отсутствующего объекта — успешный no-op, идемпотентность бесплатна.
+    // Удаление объекта (removeObject) основным клиентом (внутренний endpoint).
+    // S3-удаление отсутствующего объекта — успешный no-op, идемпотентность
+    // бесплатна.
     private void removeImage(String fileName) {
         try {
             rustfsClient.removeObject(RemoveObjectArgs.builder()

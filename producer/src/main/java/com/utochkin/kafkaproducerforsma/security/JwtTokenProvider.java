@@ -26,7 +26,7 @@ import java.util.Date;
  * Создание и проверка JWT-токенов (access/refresh) на библиотеке JJWT.
  * Access-токен короткоживущий, идёт в заголовок Authorization REST- и
  * STOMP-запросов; refresh-токен живёт долго и используется только для
- * получения новой пары токенов через /refresh. Claim "typ" не позволяет
+ * получения новой пары токенов через /refresh. Поле claim "typ" не позволяет
  * подменить один тип токена другим. Подпись — HS256, секрет и время жизни
  * задаются в JwtProperties и инициализируются в init() после создания бина.
  */
@@ -40,14 +40,14 @@ public class JwtTokenProvider {
     private SecretKey key;
 
     // Секрет подписи готовится после сборки бина: JwtProperties уже
-    // заполнены,Keys.hmacShaKeyFor требует байты секрета не слабее 256 бит.
+    // заполнены, Keys.hmacShaKeyFor требует байты секрета не слабее 256 бит.
     @PostConstruct
     public void init() {
         this.key = Keys.hmacShaKeyFor(jwtProperties.getSecret().getBytes());
     }
 
     // Короткоживущий токен для REST-запросов; несёт роль пользователя для авторизации.
-    // Claim "typ" отделяет access-токены от refresh-токенов, чтобы утёкший
+    // Поле claim "typ" отделяет access-токены от refresh-токенов, чтобы утёкший
     // refresh-токен нельзя было подставить в заголовок Authorization как access.
     public String createAccessToken(final Long userId, final String username, final Role role) {
         Instant validity = Instant.now()
@@ -97,7 +97,7 @@ public class JwtTokenProvider {
         if (!"refresh".equals(claims.get("typ"))) {
             throw new ForbiddenException("Доступ запрещён");
         }
-        // claim "id" после JSON-парсинга может прийти Integer'ом, а не Long'ом:
+        // Значение claim "id" после JSON-парсинга может прийти Integer'ом, а не Long'ом:
         // идём через Number.longValue(), чтобы не зависеть от размера числа.
         Long userId = ((Number) claims.get("id")).longValue();
         User user = userService.getById(userId);
@@ -119,9 +119,9 @@ public class JwtTokenProvider {
     }
 
     // За один проход проверяет подпись, срок действия и ожидаемый тип токена.
-    // parseSignedClaims сам бросает исключение при битой подписи или просрочке
-    // (JwtTokenFilter ловит его и оставляет запрос анонимным), поэтому здесь
-    // остаётся сверить только claim "typ".
+    // Метод parseSignedClaims сам бросает исключение при битой подписи или
+    // просрочке (JwtTokenFilter ловит его и оставляет запрос анонимным),
+    // поэтому здесь остаётся сверить только claim "typ".
     public boolean validateToken(final String token, final String expectedType) {
         Jws<Claims> claims = Jwts.parser()
                 .verifyWith(key)
@@ -130,7 +130,7 @@ public class JwtTokenProvider {
         return expectedType.equals(claims.getPayload().get("typ"));
     }
 
-    // Authentication собирается прямо из claims токена (id, subject, role) —
+    // Объект Authentication собирается прямо из claims токена (id, subject, role) —
     // без обращения к БД: stateless-JWT не должен делать запрос на каждый
     // REST-вызов и каждый STOMP CONNECT. Плата за это: смена роли или
     // блокировка пользователя подействует только после истечения access-токена.
@@ -140,7 +140,7 @@ public class JwtTokenProvider {
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
-        // claim "id" после JSON-парсинга может прийти Integer'ом, а не Long'ом:
+        // Значение claim "id" после JSON-парсинга может прийти Integer'ом, а не Long'ом:
         // идём через Number.longValue(), чтобы не зависеть от размера числа.
         JwtEntity principal = new JwtEntity(
                 ((Number) claims.get("id")).longValue(),

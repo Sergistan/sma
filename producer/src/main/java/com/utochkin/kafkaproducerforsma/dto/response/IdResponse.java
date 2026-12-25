@@ -13,6 +13,7 @@ import lombok.Data;
 @Schema(description = "Id сущности")
 public class IdResponse {
 
+    // Идентификатор сущности.
     @Schema(description = "Id сущности", example = "1", type = "integer")
     Long id;
 }

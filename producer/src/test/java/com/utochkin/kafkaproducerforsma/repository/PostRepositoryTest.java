@@ -18,14 +18,21 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 
-// Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
-// схему Liquibase — тесты не зависят от содержимого локальной БД.
-// Идентификаторы не задаются вручную: IDENTITY присваивает их сразу при
-// persist, поэтому связанные сущности видны друг другу без ухищрений с merge.
+/**
+ * Интеграционные тесты репозитория постов на настоящем postgres.
+ *
+ * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
+ * схему Liquibase — тесты не зависят от содержимого локальной БД.
+ * Идентификаторы не задаются вручную: IDENTITY присваивает их сразу при
+ * persist, поэтому связанные сущности видны друг другу без ухищрений с merge.
+ *
+ * Проверяется главная гарантия ленты: посты пользователя и посты его
+ * подписок отдаются постранично в заданном порядке (ASC/DESC по created_at),
+ * а общее количество элементов не зависит от размера страницы.
+ */
 @ActiveProfiles("it")
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -45,6 +52,8 @@ class PostRepositoryTest {
     private Post savePost1;
     private Post savePost2;
 
+    // Подготовка данных: три пользователя (автор поста и два подписчика) и
+    // три поста с разным временем создания — лента должна их перемежать.
     @BeforeEach
     void setUp() {
         // Имена и почта уникальны: в БД уже есть сиды Liquibase (Sergey, Ilya...).
@@ -126,7 +135,8 @@ class PostRepositoryTest {
     }
 
 
-    // Лента по убыванию времени создания.
+    // Лента по убыванию времени создания: свежие посты идут первыми, как того
+    // ждёт клиент.
     @Test
     void getLastPostsFollowersDESC() {
         Pageable paging = PageRequest.of(0, 3, Sort.by("created_at").descending());
@@ -140,7 +150,8 @@ class PostRepositoryTest {
         Assertions.assertEquals(content.get(2), savePost1);
     }
 
-    // Вторая страница пуста, но totalElements сохраняется.
+    // Вторая страница пуста, но totalElements сохраняется: счётчик постов в
+    // профиле не должен зависеть от размера страницы.
     @Test
     void getLastPostsFollowersPageWhereThereAreNoPosts() {
         Pageable paging = PageRequest.of(2, 2, Sort.by("created_at"));

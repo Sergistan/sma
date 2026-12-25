@@ -28,33 +28,37 @@ class PostMapperTest {
 
     private static final LocalDateTime CREATED_AT = LocalDateTime.of(2024, 1, 1, 10, 0);
 
+    // Правка поста переносит только текст запроса: служебные поля (id,
+    // createdAt, imageName, user) остаются прежними — иначе created_at
+    // сбрасывался бы при каждой правке и пост «прыгал» в начало ленты.
     @Test
     void updateCopiesTextAndKeepsServiceFields() {
         User author = User.builder().id(1L).name("Sergey").build();
         LocalDateTime createdAt = LocalDateTime.of(2024, 1, 1, 10, 0);
         Post post = Post.builder()
                 .id(1L)
-                .description("Old description")
-                .message("Old message")
+                .description("Старое описание")
+                .message("Старое сообщение")
                 .createdAt(createdAt)
                 .imageName("old-image.png")
                 .user(author)
                 .build();
 
         postMapper.update(post, PostRequest.builder()
-                .description("New description")
-                .message("New message")
+                .description("Новое описание")
+                .message("Новое сообщение")
                 .build());
 
-        Assertions.assertEquals("New description", post.getDescription());
-        Assertions.assertEquals("New message", post.getMessage());
+        Assertions.assertEquals("Новое описание", post.getDescription());
+        Assertions.assertEquals("Новое сообщение", post.getMessage());
         Assertions.assertEquals(1L, post.getId());
         Assertions.assertEquals(createdAt, post.getCreatedAt());
         Assertions.assertEquals("old-image.png", post.getImageName());
         Assertions.assertEquals(author, post.getUser());
     }
 
-    // Создание: createdAt назначает маппер, служебные поля ждут сервис/БД.
+    // Создание: createdAt назначает маппер, а служебные поля (id, imageName,
+    // user) остаются пустыми — их проставит сервис и БД.
     @Test
     void toEntitySetsCreatedAtAndLeavesServiceFieldsNull() {
         Post post = postMapper.toEntity(PostRequest.builder()

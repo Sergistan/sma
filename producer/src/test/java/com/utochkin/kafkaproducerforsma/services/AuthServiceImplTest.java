@@ -23,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,6 +32,13 @@ import java.util.Optional;
 
 import static org.mockito.Mockito.*;
 
+/**
+ * Регистрация и аутентификация: пароль хешируется BCrypt, а клиент получает
+ * пару access/refresh-токенов.
+ *
+ * Гарантия класса: наружу не уходит пароль, а ошибки Spring переводятся в
+ * доменные исключения с понятным клиенту кодом ответа.
+ */
 @ExtendWith(MockitoExtension.class)
 class AuthServiceImplTest {
 
@@ -57,6 +65,7 @@ class AuthServiceImplTest {
     private final PasswordEncoder bcrypt = new BCryptPasswordEncoder();
     private UsernamePasswordAuthenticationToken usernamePasswordAuthenticationToken;
 
+    // Готовим общие данные теста: пользователь, запрос логина и ожидаемые токены.
     @BeforeEach
     void setUp() {
         user1 = User.builder()
@@ -78,7 +87,8 @@ class AuthServiceImplTest {
     }
 
 
-    // Успешная регистрация: пароль хешируется BCrypt.
+    // Успешная регистрация: пароль хешируется BCrypt, а наружу уходит DTO
+    // без пароля.
     @Test
     void register() {
         RegisterRequest request = RegisterRequest.builder()
@@ -110,7 +120,8 @@ class AuthServiceImplTest {
         Assertions.assertEquals(userCreated, authService.register(request));
     }
 
-    // Регистрация с существующим именем -> 400 (BadInputDataException), сохранения не происходит.
+    // Регистрация с существующим именем -> 400 (BadInputDataException),
+    // сохранения не происходит.
     @Test
     void registerDuplicateName() {
         RegisterRequest request = RegisterRequest.builder()
@@ -125,7 +136,8 @@ class AuthServiceImplTest {
         Mockito.verify(userRepository, Mockito.never()).save(Mockito.any(User.class));
     }
 
-    // Успешный логин возвращает ожидаемую пару токенов.
+    // Успешный логин возвращает ожидаемую пару токенов, а менеджер
+    // аутентификации вызывается ровно один раз.
     @Test
     void login() {
         doReturn(user1).when(userService).findByName(user1.getName());
@@ -135,7 +147,9 @@ class AuthServiceImplTest {
         verify(authenticationManager, Mockito.times(1)).authenticate(usernamePasswordAuthenticationToken);
     }
 
-    // Неверное имя: менеджер бросает Spring-овский BadCredentials -> InvalidCredentials.
+    // Неверное имя: менеджер бросает Spring-овский BadCredentialsException,
+    // а сервис переводит его в доменное InvalidCredentialsException
+    // (у клиента — 400 с понятным текстом, а не 500 от Spring-а).
     @Test
     void incorrectNameLogin() {
         LoginRequest incorrectLoginRequestName = LoginRequest.builder()
@@ -143,7 +157,7 @@ class AuthServiceImplTest {
                 .password("111")
                 .build();
         usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectLoginRequestName.getName(), incorrectLoginRequestName.getPassword());
-        doThrow(InvalidCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
+        doThrow(BadCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
         Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectLoginRequestName));
     }
 
@@ -155,11 +169,11 @@ class AuthServiceImplTest {
                 .password("1")
                 .build();
         usernamePasswordAuthenticationToken = new UsernamePasswordAuthenticationToken(incorrectLoginRequestPassword.getName(), incorrectLoginRequestPassword.getPassword());
-        doThrow(InvalidCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
+        doThrow(BadCredentialsException.class).when(authenticationManager).authenticate(usernamePasswordAuthenticationToken);
         Assertions.assertThrows(InvalidCredentialsException.class, () -> authService.login(incorrectLoginRequestPassword));
     }
 
-    // Обмен refresh-токена на новую пару.
+    // Обмен refresh-токена на новую пару: клиент продлевает сессию без логина.
     @Test
     void refresh() {
         TokenResponse refreshTokenResponse = new TokenResponse(user1.getId(), user1.getName(), "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
@@ -167,7 +181,8 @@ class AuthServiceImplTest {
         Assertions.assertEquals(refreshTokenResponse, authService.refresh("REFRESH_TOKEN_USER1"));
     }
 
-    // Невалидный refresh-токен -> AccessDeniedException (403).
+    // Невалидный refresh-токен -> ForbiddenException (403): клиент должен
+    // заново залогиниться.
     @Test
     void refreshAccessDenied() {
         doThrow(ForbiddenException.class).when(jwtTokenProvider).refreshUserTokens(anyString());

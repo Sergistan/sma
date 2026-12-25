@@ -17,6 +17,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication
 public class KafkaProducerForSmaApplication {
 
+    // Старт приложения: Spring Boot поднимает REST API, WebSocket-чат,
+    // Kafka-продюсер и фоновые задачи (релей outbox).
     public static void main(String[] args) {
         SpringApplication.run(KafkaProducerForSmaApplication.class, args);
     }

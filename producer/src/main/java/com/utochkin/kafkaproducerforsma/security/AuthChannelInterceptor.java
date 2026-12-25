@@ -22,6 +22,9 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
 
     private final JwtTokenProvider jwtTokenProvider;
 
+    // Проверяет JWT только в STOMP-фрейме CONNECT и кладёт Authentication
+    // в сессию; остальные команды (SEND, SUBSCRIBE, DISCONNECT) проходят
+    // без изменений.
     @Override
     public Message<?> preSend(final Message<?> message, final MessageChannel channel) {
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
@@ -39,7 +42,7 @@ public class AuthChannelInterceptor implements ChannelInterceptor {
         return message;
     }
 
-    // Bearer-токен из нативного заголовка Authorization STOMP-фрейма;
+    // Токен Bearer из нативного заголовка Authorization STOMP-фрейма;
     // null — если заголовка нет или он не в формате "Bearer ...".
     private String extractAccessToken(final StompHeaderAccessor accessor) {
         String header = accessor.getFirstNativeHeader("Authorization");

@@ -15,6 +15,9 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
  * настоящем фильтре JWT и настоящих данных (пользователи из liquibase-сидов).
  * Проверяемые правила: аноним -> 401, USER на админ-эндпоинте -> 403,
  * ADMIN -> 200, публичные пути (swagger, health) открыты без токена.
+ *
+ * Гарантия класса: правила доступа в цепочке безопасности совпадают с
+ * задуманными для каждой роли и для анонимного клиента.
  */
 @AutoConfigureMockMvc
 public class SecurityMatrixTest extends BaseSpringTestFull {
@@ -43,7 +46,8 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
         Assertions.assertEquals(401, result.getResponse().getStatus());
     }
 
-    // Роль USER на админ-эндпоинте -> 403.
+    // Роль USER на админ-эндпоинте -> 403: авторизация по роли работает,
+    // привилегии администратора обычному пользователю не выдаются.
     @Test
     void adminEndpointWithUserTokenIsForbidden() throws Exception {
         String accessToken = tokenProvider.createAccessToken(1L, "Sergey", Role.ROLE_USER);
@@ -54,7 +58,8 @@ public class SecurityMatrixTest extends BaseSpringTestFull {
         Assertions.assertEquals(403, result.getResponse().getStatus());
     }
 
-    // Роль ADMIN на админ-эндпоинте -> 200.
+    // Роль ADMIN на админ-эндпоинте -> 200: доступ к админ-разделу
+    // открывается именно за роль, а не за любым валидным токеном.
     @Test
     void adminEndpointWithAdminTokenIsOk() throws Exception {
         String accessToken = tokenProvider.createAccessToken(4L, "Tom", Role.ROLE_ADMIN);

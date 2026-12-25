@@ -19,7 +19,7 @@ public class FriendDeletedEventListener {
 
     private final ChatService chatService;
 
-    // AFTER_COMMIT: сначала фиксируется удаление дружбы в транзакции
+    // Фаза AFTER_COMMIT: сначала фиксируется удаление дружбы в транзакции
     // UserServiceImpl.deleteFriend, и только потом чистится чат —
     // при сбое удаление чата не откатит уже удалённую дружбу.
     // REQUIRES_NEW обязателен: по умолчанию слушатель присоединился бы

@@ -5,6 +5,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 /** Утилиты доступа к текущему аутентифицированному пользователю. */
 public final class SecurityUtils {
 
+    // Приватный конструктор: класс утилитный, экземпляры не создаются.
     private SecurityUtils() {
     }
 

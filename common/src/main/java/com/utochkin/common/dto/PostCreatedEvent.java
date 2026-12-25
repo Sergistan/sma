@@ -31,7 +31,7 @@ import java.time.LocalDateTime;
 @Schema(description = "Событие о созданном/изменённом посте (Kafka-контракт)")
 public class PostCreatedEvent implements Serializable {
 
-    // Id поста; назначается БД.
+    // Идентификатор поста; назначается БД.
     @Schema(description = "Id поста", example = "1", type = "integer", format = "int64")
     private Long id;
 
@@ -43,7 +43,7 @@ public class PostCreatedEvent implements Serializable {
     @Schema(description = "Сообщение поста", example = "Сообщение", type = "string")
     private String message;
 
-    // Presigned-ссылка на картинку: генерируется сервером заново при каждой
+    // Ссылка Presigned на картинку: генерируется сервером заново при каждой
     // выдаче, потому что у ссылки ограниченный срок жизни.
     @Schema(description = "Ссылка на загруженную картинку", type = "string")
     private String imageLink;
@@ -62,8 +62,9 @@ public class PostCreatedEvent implements Serializable {
     @Schema(description = "Имя автора поста", example = "Sergey", type = "string")
     private String authorName;
 
-    // UUID события из outbox: по нему consumer отличает повторы доставки
-    // от новых постов; назначается только сервером (OutboxService.append).
+    // Идентификатор события (UUID) из outbox: по нему consumer отличает
+    // повторы доставки от новых постов; назначается только сервером
+    // (OutboxService.append).
     @Schema(description = "Идентификатор события (UUID из outbox)", example = "7fa3c6f2-8dee-4eff-aa0b-48e4f4a4c0ef", type = "string")
     private String eventId;
 }

@@ -23,7 +23,7 @@ import java.util.List;
 @Schema(description = "Чат")
 public class ChatResponse implements Serializable {
 
-    // Id чата; назначается БД.
+    // Идентификатор чата; назначается БД.
     @Schema(description = "Id чата", example = "1", type = "integer", format = "int64")
     private Long id;
 
@@ -37,7 +37,9 @@ public class ChatResponse implements Serializable {
     @Schema(description = "Последнее сообщение в чате", example = "Последнее сообщение в чате", type = "string")
     private String lastMessage;
 
-    // Id участников чата по возрастанию: от 0 до 2 значений.
-    @Schema(description = "Id участников чата", type = "array")
+    // Идентификаторы участников чата по возрастанию: от 0 до 2 значений. Только активные
+    // (ACTIVE): вышедший из чата (LEFT) в список не попадает — он теряет
+    // доступ к чату, но остаётся его участником.
+    @Schema(description = "Id активных участников чата", type = "array")
     private List<Long> memberIds;
 }

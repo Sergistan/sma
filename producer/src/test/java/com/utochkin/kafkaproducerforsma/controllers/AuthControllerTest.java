@@ -36,6 +36,15 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * Тесты REST-контроллера авторизации: проверяется, что сценарии входа,
+ * регистрации и обновления пары токенов корректно мапятся в HTTP-ответы,
+ * а отказы сервиса превращаются в ожидаемые статусы 400/403 с текстом
+ * ошибки в поле messageError.
+ * Гарантия: контракт эндпоинтов /api/v1/auth/* не разъезжается с DTO
+ * TokenResponse и UserResponse, а клиент всегда получает внятный текст
+ * ошибки вместо стектрейса.
+ */
 @WebMvcTest(controllers = AuthController.class)
 @ExtendWith(MockitoExtension.class)
 @Import(AppConfig.class)
@@ -54,6 +63,8 @@ class AuthControllerTest {
     @MockBean
     private PasswordEncoder passwordEncoder;
 
+    // Сборка MockMvc перед каждым тестом: подключается ExceptionControllerAdvice,
+    // поэтому исключения сервиса проверяются как настоящие HTTP-ответы.
     @BeforeEach
     void beforeTest() {
         mvc = MockMvcBuilders
@@ -63,8 +74,9 @@ class AuthControllerTest {
                 .build();
     }
 
+    // Успешный вход возвращает 200 и пару токенов: без access/refresh-токена
+    // клиент не сможет авторизовать ни один следующий запрос.
     @Test
-    // Успешный логин возвращает пару токенов.
     void login() throws Exception {
         LoginRequest jwtRequest = LoginRequest.builder().name("Sergey").password("111").build();
 
@@ -84,8 +96,9 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.refreshToken").value("REFRESH_TOKEN_USER1"));
     }
 
+    // Неверные учётные данные дают 400 с текстом ошибки: клиент должен
+    // отличать неудачный вход от серверной ошибки и не повторять попытку вслепую.
     @Test
-    // Неверные учётные данные -> 400 с текстом ошибки.
     void loginBadCredentials() throws Exception {
         LoginRequest jwtRequest = LoginRequest.builder().name("S").password("1").build();
 
@@ -100,8 +113,9 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Неверное имя пользователя и/или пароль"));
     }
 
+    // Успешная регистрация возвращает 201 и DTO пользователя: id, имя и email
+    // нужны клиенту, чтобы идентифицировать себя в следующих запросах.
     @Test
-    // Успешная регистрация возвращает DTO пользователя.
     void register() throws Exception {
         RegisterRequest userDto = RegisterRequest.builder()
                 .name("Sergey")
@@ -129,8 +143,9 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.email").value("sergistan.utochkin@yandex.ru"));
     }
 
+    // Регистрация с уже занятым именем даёт 400 с понятным текстом: ошибка
+    // уникальности из БД не должна «просачиваться» в ответ сырым SQL-сообщением.
     @Test
-    // Регистрация с существующим именем -> 400 (unique-констрейнт в БД).
     void registerDuplicateName() throws Exception {
         RegisterRequest userDto = RegisterRequest.builder()
                 .name("Sergey")
@@ -149,8 +164,9 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Пользователь с именем Sergey уже существует"));
     }
 
+    // Валидный refresh-токен обновляет пару токенов: это единственный способ
+    // получить новый access-токен без повторного входа по логину и паролю.
     @Test
-    // Валидный refresh-токен -> новая пара токенов.
     void refresh() throws Exception {
         TokenResponse refreshTokenResponse = new TokenResponse(1L, "Sergey", "TOKEN_USER1", "NEW_REFRESH_TOKEN_USER1");
 
@@ -168,8 +184,9 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.refreshToken").value("NEW_REFRESH_TOKEN_USER1"));
     }
 
+    // Невалидный или истёкший refresh-токен даёт 403: клиенту нужен явный
+    // сигнал, чтобы запросить новый вход, а не повторять заведомо бесполезный refresh.
     @Test
-    // Невалидный refresh-токен -> 403.
     void refreshAccessDenied() throws Exception {
         doThrow(new ForbiddenException("Доступ запрещён")).when(authService).refresh(anyString());
 
@@ -182,6 +199,8 @@ class AuthControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Доступ запрещён"));
     }
 
+    // Хелпер: объект сериализуется в JSON без учёта аннотаций — так тесты
+    // не зависят от настроек Jackson, заданных в приложении.
     public static String asJsonString(final Object obj) {
         try {
             ObjectMapper mapper = new ObjectMapper();

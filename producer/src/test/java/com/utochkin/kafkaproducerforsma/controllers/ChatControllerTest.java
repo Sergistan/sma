@@ -43,6 +43,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * Тесты REST-контроллера чатов: проверяется, что участники видят свои чаты
+ * и сообщения, а посторонние получают 403, и что служебные сценарии
+ * (список чатов, лента истории, приглашение) отдают ожидаемые статусы.
+ * Гарантия: разграничение доступа между участниками чата не ослаблено,
+ * а формат ответов (JSON, text/plain) не «разъезжается» с тем, что
+ * возвращают сервис и контроллер.
+ */
 @WebMvcTest(controllers = ChatController.class)
 @ExtendWith(MockitoExtension.class)
 @Import(AppConfig.class)
@@ -59,6 +67,8 @@ class ChatControllerTest {
     @Autowired
     private WebApplicationContext context;
 
+    // Сборка MockMvc перед каждым тестом: подключается Spring Security, чтобы
+    // роли из @WithMockUser действительно проверялись на эндпоинтах.
     @BeforeEach
     void beforeTest() {
         mvc = MockMvcBuilders
@@ -68,9 +78,10 @@ class ChatControllerTest {
                 .build();
     }
 
+    // Участник чата получает чат по id вместе с составом участников:
+    // именно этот состав определяет, кто может читать и писать в чат.
     @Test
     @WithMockUser(roles = "USER")
-    // Участник получает чат по id.
     void getChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -101,9 +112,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.memberIds[1]").value(user2.getId()));
     }
 
+    // Чужой чат читать нельзя: 403 вместо 200 не даёт утечь содержимое переписки
+    // постороннему пользователю.
     @Test
     @WithMockUser(roles = "USER")
-    // Чужой чат читать нельзя -> 403.
     void getChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -130,13 +142,11 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Последнее сообщение своего чата отдаётся как text/plain с человекочитаемым
+    // префиксом (формат задаёт ChatController#getLastMessageFromChat, он же
+    // зафиксирован в OpenAPI-примере) — это часть контракта, а не лишний текст.
     @Test
     @WithMockUser(roles = "USER")
-    // Последнее сообщение своего чата.
-    // Тело — text/plain с человекочитаемым префиксом (формат задаёт
-    // контроллер, ChatController#getLastMessageFromChat, и он же зафиксирован
-    // в OpenAPI-примере). Это не «лишний текст», а часть контракта: сырое
-    // значение отдаёт сервис, а этот эндпоинт возвращает готовую фразу.
     void getLastMessageFromChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -163,9 +173,10 @@ class ChatControllerTest {
                 .andExpect(content().string("Последнее сообщение в чате: Msg"));
     }
 
+    // Пустой чат отдаёт понятный текст вместо «null»: клиент не должен
+    // показывать пользователю строку с null в интерфейсе.
     @Test
     @WithMockUser(roles = "USER")
-    // Сообщений в чате ещё нет -> понятный текст вместо «null».
     void getLastMessageFromChatWhenEmpty() throws Exception {
         when(chatService.getLastMessage(1L)).thenReturn(null);
 
@@ -175,9 +186,10 @@ class ChatControllerTest {
                 .andExpect(content().string("В чате ещё нет сообщений"));
     }
 
+    // Последнее сообщение чужого чата недоступно: 403 защищает переписку
+    // от постороннего участника.
     @Test
     @WithMockUser(roles = "USER")
-    // Последнее сообщение чужого чата -> 403.
     void getLastMessageFromChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -204,9 +216,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Создание чата между друзьями возвращает 201 и текст с id чата:
+    // клиенту нужен идентификатор созданного чата, чтобы открыть переписку.
     @Test
     @WithMockUser(roles = "USER")
-    // Создание чата между друзьями.
     void createChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -240,9 +253,10 @@ class ChatControllerTest {
                 .andExpect(content().string("Чат с id = 1 создан между пользователями с id = 1 и 2"));
     }
 
+    // Создание чата без участия текущего пользователя запрещено: 403 не даёт
+    // создать чат «за другого» и обойти проверку дружбы.
     @Test
     @WithMockUser(roles = "USER")
-    // Создание чата без участия текущего пользователя -> 403.
     void createChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -270,14 +284,11 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Создание чата, когда общий чат уже есть: 400 с текстом в messageError.
+    // Сервис замокан, поэтому проверяется только маппинг BadInputDataException
+    // в 400 и проброс текста; остальные ветки проверены в ChatServiceImplTest.
     @Test
     @WithMockUser(roles = "USER")
-    // Создание чата, когда общий чат уже есть -> 400 с текстом в messageError.
-    // Сервис замокан: контроллер проверяет только маппинг BadInputDataException
-    // в 400 и проброс текста. У createChat три ветки BadInputData («с самим
-    // собой», «не-друзья», «общий чат уже есть») — для контроллера они
-    // неразличимы; остальные две проверены в ChatServiceImplTest
-    // (createChatYourself, createChatDontFriend).
     void createChatBadInputDataException() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -305,9 +316,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("У этих пользователей уже есть общий чат"));
     }
 
+    // Удаление чата участником возвращает 200 и подтверждение: чат должен
+    // исчезнуть из списка, иначе пользователь продолжит видеть его в ленте.
     @Test
     @WithMockUser(roles = "USER")
-    // Удаление чата участником.
     void deleteChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -332,9 +344,9 @@ class ChatControllerTest {
                 .andExpect(content().string("Чат с id = 1 удалён!"));
     }
 
+    // Удаление чужого чата запрещено: 403 защищает чат от постороннего участника.
     @Test
     @WithMockUser(roles = "USER")
-    // Удаление чужого чата -> 403.
     void deleteChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -361,9 +373,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Приглашение друга в чат возвращает 201 и id вернувшегося участника:
+    // клиенту нужно знать, кто именно вошёл в переписку.
     @Test
     @WithMockUser(roles = "USER")
-    // Друг присоединяется к чату.
     void joinChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -390,9 +403,10 @@ class ChatControllerTest {
                 .andExpect(content().string("Пользователь с id = 2 вернулся в чат с id = 1"));
     }
 
+    // Пригласить постороннего (не-друга) в чат нельзя: 403 не даёт расширить
+    // состав участников без проверки дружбы.
     @Test
     @WithMockUser(roles = "USER")
-    // Не-друг не может вступить в чат -> 403.
     void joinChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -414,9 +428,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Вступление в уже заполненный чат даёт 400: в чате не может быть
+    // больше двух участников, иначе логика доступа ломается.
     @Test
     @WithMockUser(roles = "USER")
-    // Вступление в уже заполненный чат -> 400.
     void joinChatBadInputDataException() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -438,9 +453,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("В чате уже два участника"));
     }
 
+    // Выход из чата возвращает 200 и id вышедшего участника: клиент должен
+    // перестать считать себя участником этой переписки.
     @Test
     @WithMockUser(roles = "USER")
-    // Выход из чата.
     void leaveChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -467,9 +483,9 @@ class ChatControllerTest {
                 .andExpect(content().string("Пользователь с id = 1 покинул чат с id = 1"));
     }
 
+    // Выход из чужого чата запрещён: 403 не позволяет менять чужой состав участников.
     @Test
     @WithMockUser(roles = "USER")
-    // Выход из чужого чата -> 403.
     void leaveChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -496,10 +512,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Список чатов текущего пользователя включает и те, из которых он вышел:
+    // они помечены статусом LEFT, чтобы в них можно было вернуться.
     @Test
     @WithMockUser(roles = "USER")
-    // Список чатов текущего пользователя: чат, из которого он вышел, тоже
-    // в списке — со статусом LEFT (в него можно вернуться).
     void getMyChats() throws Exception {
         MyChatResponse chat = MyChatResponse.builder()
                 .id(1L)
@@ -520,9 +536,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$[0].status").value("LEFT"));
     }
 
+    // Список всех чатов доступен только администратору: это глобальная
+    // выборка, обычному пользователю она показываться не должна.
     @Test
     @WithMockUser(roles = "ADMIN")
-    // Список всех чатов доступен только администратору.
     void getAllChats() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -570,18 +587,20 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].memberIds[1]").value(user3.getId()));
     }
 
+    // Запрос всех чатов обычным пользователем отклоняется с 403: роли
+    // разграничиваются на уровне эндпоинта, а не только в интерфейсе.
     @Test
     @WithMockUser(roles = "USER")
-    // Все чаты не-админом -> 403.
     void getAllChatsNotAdmin() throws Exception {
         mvc.perform(MockMvcRequestBuilders
                         .get("/api/v1/chats"))
                 .andExpect(status().isForbidden());
     }
 
+    // История сообщений своего чата отдаётся постранично и по порядку:
+    // клиент собирает из неё ленту переписки.
     @Test
     @WithMockUser(roles = "USER")
-    // История сообщений своего чата.
     void getAllMessagesInChat() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -633,9 +652,10 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.[1].sentAt").value("2024-03-19 16:59"));
     }
 
+    // История чужого чата недоступна: 403 не позволяет прочитать переписку
+    // постороннему пользователю.
     @Test
     @WithMockUser(roles = "USER")
-    // История чужого чата -> 403.
     void getAllMessagesInChatAccessDenied() throws Exception {
         User user1 = User.builder()
                 .id(1L)
@@ -662,6 +682,8 @@ class ChatControllerTest {
                 .andExpect(MockMvcResultMatchers.jsonPath("$.messageError").value("Ошибка: доступ запрещён!"));
     }
 
+    // Хелпер: объект сериализуется в JSON без учёта аннотаций — так тесты
+    // не зависят от настроек Jackson, заданных в приложении.
     public static String asJsonString(final Object obj) {
         try {
             ObjectMapper mapper = new ObjectMapper();

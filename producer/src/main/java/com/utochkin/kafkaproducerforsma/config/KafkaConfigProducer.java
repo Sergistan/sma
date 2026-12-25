@@ -17,6 +17,8 @@ import java.time.Duration;
 @Configuration
 public class KafkaConfigProducer {
 
+    // Имя топика уведомлений из конфигурации
+    // (sma.kafka.topic-notification-user).
     @Value("${sma.kafka.topic-notification-user}")
     private String topic;
 

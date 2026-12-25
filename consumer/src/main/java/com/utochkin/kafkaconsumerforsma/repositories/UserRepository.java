@@ -8,7 +8,10 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
-/** Репозиторий пользователей (только чтение — consumer не изменяет пользователей). */
+/**
+ * Репозиторий пользователей: consumer только читает пользователей,
+ * изменениями занимается producer.
+ */
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
 

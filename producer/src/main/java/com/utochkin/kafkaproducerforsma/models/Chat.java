@@ -53,7 +53,7 @@ public class Chat implements Serializable {
     @EqualsAndHashCode.Exclude
     private Set<ChatParticipant> participants = new HashSet<>();
 
-    // Id участников, которые сейчас в чате (вышедшие не входят), по
+    // Идентификаторы участников, которые сейчас в чате (вышедшие не входят), по
     // возрастанию. Это то, что показывается в ответе чата: вышедший
     // пользователь теряет доступ к чату, но остаётся его участником.
     public List<Long> getActiveMemberIds() {

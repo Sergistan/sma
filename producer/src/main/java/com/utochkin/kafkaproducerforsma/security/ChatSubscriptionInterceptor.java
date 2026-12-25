@@ -27,7 +27,7 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
     private final ChatService chatService;
     private final SimpMessagingTemplate messagingTemplate;
 
-    // SimpMessagingTemplate (brokerTemplate) создаётся той же конфигурацией
+    // Шаблон SimpMessagingTemplate (brokerTemplate) создаётся той же конфигурацией
     // WebSocket, что регистрирует этот интерцептор, — прямая инъекция даёт
     // цикл бинов на старте. @Lazy подставляет прокси: реальный шаблон
     // разрешается при первой отправке, когда контекст уже собран.
@@ -37,6 +37,9 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
         this.messagingTemplate = messagingTemplate;
     }
 
+    // Проверяет доступ к чату по SUBSCRIBE: участник читает события,
+    // посторонний — нет (сама подписка блокируется, отказ уходит в
+    // /user/queue/errors).
     @Override
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
@@ -53,7 +56,7 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
         if (user == null) {
             // Неаутентифицированная сессия сюда попасть не должна (CONNECT
             // отклоняет AuthChannelInterceptor) — на всякий случай режем.
-            log.warn("SUBSCRIBE {} отклонена: нет аутентифицированного пользователя", destination);
+            log.warn("Подписка SUBSCRIBE {} отклонена: нет аутентифицированного пользователя", destination);
             return null;
         }
         Long chatId = parseChatId(destination);
@@ -62,7 +65,7 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
             return null;
         }
         if (!chatService.isChatMember(chatId, user.getName())) {
-            log.warn("SUBSCRIBE /chat/{} отклонена: пользователь {} не является участником чата", chatId, user.getName());
+            log.warn("Подписка на /chat/{} отклонена: пользователь {} не является участником чата", chatId, user.getName());
             notifyRejected(user, "Подписка отклонена: вы не участник чата " + chatId);
             return null;
         }
@@ -75,7 +78,8 @@ public class ChatSubscriptionInterceptor implements ChannelInterceptor {
         messagingTemplate.convertAndSendToUser(user.getName(), "/queue/errors", text);
     }
 
-    // chatId из хвоста адреса /chat/{id}; null при нечисловом идентификаторе.
+    // Идентификатор chatId берётся из хвоста адреса /chat/{id};
+    // null — при нечисловом значении.
     private Long parseChatId(String destination) {
         try {
             return Long.valueOf(destination.substring("/chat/".length()));

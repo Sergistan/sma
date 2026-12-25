@@ -26,7 +26,7 @@ import java.util.List;
 @Schema(description = "Чат пользователя")
 public class MyChatResponse implements Serializable {
 
-    // Id чата; по нему чат открывается и в него возвращаются.
+    // Идентификатор чата; по нему чат открывается и в него возвращаются.
     @Schema(description = "Id чата", example = "1", type = "integer", format = "int64")
     private Long id;
 
@@ -40,7 +40,7 @@ public class MyChatResponse implements Serializable {
     @Schema(description = "Последнее сообщение в чате", example = "Последнее сообщение в чате", type = "string")
     private String lastMessage;
 
-    // Id активных участников чата по возрастанию.
+    // Идентификаторы активных участников чата по возрастанию.
     @Schema(description = "Id активных участников чата", type = "array")
     private List<Long> memberIds;
 

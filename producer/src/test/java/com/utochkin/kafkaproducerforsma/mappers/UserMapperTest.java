@@ -66,7 +66,8 @@ class UserMapperTest {
                 "В UserResponse не должно быть поля с паролем");
     }
 
-    // Список пользователей маппится по одному в один.
+    // Список пользователей маппится в список ответов по одному в один:
+    // количество и порядок сохраняются, иначе выдача потеряет записи.
     @Test
     void toListResponseMapsEveryUser() {
         User first = User.builder().id(1L).name("Sergey").email("sergey@example.com").build();

@@ -23,6 +23,9 @@ import static org.mockito.Mockito.when;
  * Проверяет разделение access- и refresh-токенов по claim'у "typ":
  * refresh не должен проходить как access, access не должен годиться
  * для обновления пары токенов.
+ *
+ * Гарантия класса: токен одного типа нельзя использовать вместо другого,
+ * поэтому подмена access-токена на /refresh невозможна.
  */
 @ExtendWith(MockitoExtension.class)
 class JwtTokenProviderTest {
@@ -32,6 +35,8 @@ class JwtTokenProviderTest {
 
     private JwtTokenProvider tokenProvider;
 
+    // Провайдер с настоящим секретом и заданными временами жизни токенов:
+    // проверки идут по настоящей подписи JWT, а не по заглушке.
     @BeforeEach
     void setUp() {
         JwtProperties jwtProperties = new JwtProperties();
@@ -91,7 +96,7 @@ class JwtTokenProviderTest {
         Assertions.assertTrue(tokenProvider.validateToken(response.getRefreshToken(), "refresh"));
     }
 
-    // getAuthentication строит Principal прямо из claims токена, без БД:
+    // Метод getAuthentication строит Principal прямо из claims токена, без БД:
     // id, имя и роль берутся из access-токена (id=1 — маленькое число,
     // после JSON-раундтрипа приходит Integer'ом и проверяет longValue()).
     @Test

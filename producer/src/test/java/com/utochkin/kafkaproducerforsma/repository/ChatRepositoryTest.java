@@ -18,9 +18,17 @@ import org.springframework.test.context.ActiveProfiles;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
-// Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
-// схему Liquibase — тесты не зависят от содержимого локальной БД.
-// Имена уникальны: в БД уже есть сиды Liquibase (Sergey, Ilya...).
+/**
+ * Интеграционные тесты репозитория чатов на настоящем postgres.
+ *
+ * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
+ * схему Liquibase — тесты не зависят от содержимого локальной БД.
+ * Имена уникальны: в БД уже есть сиды Liquibase (Sergey, Ilya...).
+ *
+ * Проверяются главные гарантии: участие в чате определяется по строке
+ * users_chats (в том числе после выхода — строка остаётся), а чат пары
+ * находится и не создаётся повторно.
+ */
 @ActiveProfiles("it")
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -40,6 +48,8 @@ class ChatRepositoryTest {
     private final String member2 = "IlyaChatRepo";
     private final String outsider = "AlinaChatRepo";
 
+    // Подготовка данных: три пользователя (двое участников чата и посторонний)
+    // и общий чат двоих, который сохраняется для всех тестов класса.
     @BeforeEach
     void setUp() {
         User user1 = User.builder()
@@ -76,14 +86,15 @@ class ChatRepositoryTest {
         chatId = chatRepository.save(chat).getId();
     }
 
-    // Участники чата опознаются одним SQL-запросом.
+    // Участники чата опознаются одним SQL-запросом: проверка доступа к
+    // переписке не должна грузить чат целиком.
     @Test
     void isParticipantTrueForParticipants() {
         Assertions.assertTrue(chatRepository.isParticipant(chatId, member1, ParticipantStatus.ACTIVE));
         Assertions.assertTrue(chatRepository.isParticipant(chatId, member2, ParticipantStatus.ACTIVE));
     }
 
-    // Посторонний участником не является.
+    // Посторонний участником не является — доступ к чужой переписке закрыт.
     @Test
     void isParticipantFalseForOutsider() {
         Assertions.assertFalse(chatRepository.isParticipant(chatId, outsider, ParticipantStatus.ACTIVE));

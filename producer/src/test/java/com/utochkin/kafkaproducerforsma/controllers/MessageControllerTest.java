@@ -41,9 +41,11 @@ class MessageControllerTest {
     @InjectMocks
     private MessageController messageController;
 
-    // Principal STOMP-сессии: getName() = subject JWT.
+    // Источник имени отправителя — Principal STOMP-сессии: getName() = subject JWT.
     private final Principal principal = () -> "Sergey";
 
+    // Id чата, в котором выполняются все STOMP-команды: один и тот же для
+    // всех сценариев, чтобы проверки рассылки не зависели от конкретного чата.
     private static final Long CHAT_ID = 5L;
 
     // Отправка сообщения: ответ уходит всем участникам чата.

@@ -19,10 +19,18 @@ import org.springframework.test.context.ActiveProfiles;
 import java.time.LocalDateTime;
 import java.util.*;
 
-// Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
-// схему Liquibase — тесты не зависят от содержимого локальной БД.
-// Идентификаторы не задаются вручную: IDENTITY присваивает их сразу при
-// persist, поэтому связанные сущности видны друг другу без ухищрений с merge.
+/**
+ * Интеграционные тесты репозитория сообщений на настоящем postgres.
+ *
+ * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
+ * схему Liquibase — тесты не зависят от содержимого локальной БД.
+ * Идентификаторы не задаются вручную: IDENTITY присваивает их сразу при
+ * persist, поэтому связанные сущности видны друг другу без ухищрений с merge.
+ *
+ * Проверяются гарантии выборки: последнее сообщение чата — самое свежее по id,
+ * история отдаётся постранично в порядке отправки, а native-запрос видит
+ * pending-изменения (авто-флаш Hibernate).
+ */
 @ActiveProfiles("it")
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -39,6 +47,8 @@ class MessageRepositoryTest {
     private Chat chatWithLastMessage;
     private Chat chatWithoutLastMessage;
 
+    // Подготовка данных: два друга-пользователя и два чата — с последним
+    // сообщением и без него; сами сообщения создаются в каждом тесте.
     @BeforeEach
     void setUp() {
         // Имена и почта уникальны: в БД уже есть сиды Liquibase (Sergey, Ilya...).
@@ -74,7 +84,8 @@ class MessageRepositoryTest {
                 .build();
     }
 
-    // Последнее сообщение чата — самое свежее по id.
+    // Последнее сообщение чата — самое свежее по id: в превью чата должно
+    // показываться именно оно, а не случайное из истории.
     @Test
     void getLastMessageFromChat() {
         chatWithLastMessage.addParticipant(user1);
@@ -117,7 +128,8 @@ class MessageRepositoryTest {
         Assertions.assertNull(messageRepository.getLastMessageFromChat(chatWithoutLastMessage.getId()));
     }
 
-    // История сообщений постранично, в порядке отправки (по id).
+    // История сообщений постранично, в порядке отправки (по id): постраничная
+    // выдача не должна переставлять сообщения.
     @Test
     void getMessagesInChat() {
         chatWithLastMessage.addParticipant(user1);
@@ -168,9 +180,8 @@ class MessageRepositoryTest {
     }
 
     // Регрессионная проверка авто-флаша: MessageServiceImpl.refreshLastMessageAtChat
-    // читает последнее сообщение native-запросом сразу после pending UPDATE/DELETE
-    // (до коммита). Если Hibernate перестанет авто-флашиться перед native-запросами,
-    // кэш chats.last_message начнёт протухать — тест упадёт и укажет причину.
+    // читает последнее сообщение native-запросом сразу после pending
+    // UPDATE/DELETE (до коммита) — без авто-флаша кэш chats.last_message протухает.
     @Test
     void nativeLastMessageSeesPendingChanges() {
         chatWithLastMessage.addParticipant(user1);
@@ -199,11 +210,11 @@ class MessageRepositoryTest {
         // Pending UPDATE: managed-сущность изменена, UPDATE уйдёт в БД только при flush.
         message2.setText("Text 2 EDITED");
         Assertions.assertEquals("Text 2 EDITED", messageRepository.getLastMessageFromChat(chatWithLastMessage.getId()),
-                "native-запрос не видит pending UPDATE — авто-флаша нет");
+                "Авто-флаша нет: native-запрос не видит pending UPDATE");
 
         // Pending DELETE: em.remove выполнится в БД только при flush.
         messageRepository.delete(message2);
         Assertions.assertEquals("Text 1", messageRepository.getLastMessageFromChat(chatWithLastMessage.getId()),
-                "native-запрос не видит pending DELETE — авто-флаша нет");
+                "Авто-флаша нет: native-запрос не видит pending DELETE");
     }
 }

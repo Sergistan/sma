@@ -26,10 +26,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final AuthChannelInterceptor authChannelInterceptor;
     private final ChatSubscriptionInterceptor chatSubscriptionInterceptor;
 
-    // AuthChannelInterceptor проверяет JWT в STOMP-фрейме CONNECT (WebSocket
-    // не проходит через сервлетную цепочку безопасности, см. AppConfig).
-    // ChatSubscriptionInterceptor проверяет SUBSCRIBE /chat/{id}: читать чат
-    // могут только его участники.
+    // Интерцептор AuthChannelInterceptor проверяет JWT в STOMP-фрейме CONNECT
+    // (WebSocket не проходит через сервлетную цепочку безопасности,
+    // см. AppConfig).
+    // Интерцептор ChatSubscriptionInterceptor проверяет SUBSCRIBE /chat/{id}:
+    // читать чат могут только его участники.
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
         registration.interceptors(authChannelInterceptor, chatSubscriptionInterceptor);
@@ -39,10 +40,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     // @MessageMapping, /chat и /queue — исходящие топики простого брокера.
     @Override
     public void configureMessageBroker(MessageBrokerRegistry config) {
-        // /app — префикс адресации клиентских сообщений методам @MessageMapping - адреса «входящих» (клиент → сервер);
-        // /chat — топики брокера (рассылка событий чата его участникам) - адреса «исходящих» (сервер → клиенты);
-        // /queue — персональные очереди (convertAndSendToUser): клиент
-        // подписывается на /user/queue/errors и получает ошибки своих команд.
+        // Префикс /app — адресация клиентских сообщений методам @MessageMapping
+        // (входящие сообщения: клиент → сервер);
+        // Префикс /chat — топики брокера (рассылка событий чата его участникам,
+        // исходящие сообщения: сервер → клиенты);
+        // Префикс /queue — персональные очереди (convertAndSendToUser): клиент
+        // подписывается на /user/queue/errors и получает ошибки своих команд
+        // (сервер → клиент).
         config.setApplicationDestinationPrefixes("/app");
         config.enableSimpleBroker("/chat", "/queue");
     }
@@ -51,7 +55,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     // окружений без WebSocket).
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        // /ws — HTTP-URL хендшейка: по нему клиент (или SockJS-фолбэк)
+        // Адрес /ws — HTTP-URL хендшейка: по нему клиент (или SockJS-фолбэк)
         // устанавливает WebSocket-соединение перед STOMP-сессией.
         registry.addEndpoint("/ws").withSockJS();
     }

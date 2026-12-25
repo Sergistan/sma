@@ -25,14 +25,15 @@ import java.util.UUID;
 public class OutboxService {
 
     private final OutboxMessageRepository outboxMessageRepository;
-    // Spring-объект ObjectMapper уже настроен (JSR-310 для LocalDateTime).
+    // Объект ObjectMapper из Spring-контекста уже настроен (JSR-310 для LocalDateTime).
     private final ObjectMapper objectMapper;
 
-    // MANDATORY: запись возможна ТОЛЬКО внутри бизнес-транзакции — иначе
-    // потеряется весь смысл outbox (атомарность с бизнес-данными).
+    // Транзакция с Propagation.MANDATORY: запись возможна ТОЛЬКО внутри
+    // бизнес-транзакции — иначе потеряется весь смысл outbox
+    // (атомарность с бизнес-данными).
     @Transactional(propagation = Propagation.MANDATORY)
     public void append(String topic, Long messageKey, PostCreatedEvent event) {
-        // eventId дедупит событие на стороне consumer: повторы доставки
+        // Уникальный eventId дедупит событие на стороне consumer: повторы доставки
         // (ретраи релея, ребаланс) не должны оборачиваться дублями писем.
         event.setEventId(UUID.randomUUID().toString());
 

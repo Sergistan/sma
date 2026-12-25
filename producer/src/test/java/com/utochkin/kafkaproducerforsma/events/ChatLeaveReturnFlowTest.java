@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
@@ -67,11 +68,12 @@ public class ChatLeaveReturnFlowTest extends BaseSpringTestFull {
     void createChatAfterLeaveReturnsSameChat() {
         Long id1 = register(NAME_1);
         Long id2 = register(NAME_2);
+        // Делает пользователей друзьями: заявка + принятие.
         beFriends(id1, id2);
 
         Long chatId = createChat(id1, id2);
 
-        // Первый участник выходит из чата.
+        // Подменяет текущего пользователя в SecurityContext (как делает JwtTokenFilter).
         authenticateAs(NAME_1);
         chatService.leaveChat(chatId);
 
@@ -81,7 +83,7 @@ public class ChatLeaveReturnFlowTest extends BaseSpringTestFull {
         Assertions.assertEquals("ACTIVE", participationStatus(chatId, id2));
         Assertions.assertThrows(ForbiddenException.class, () -> chatService.getChatById(chatId));
 
-        // Чат, из которого вышели, виден в списке своих чатов — иначе вернуться
+        // Чат, из которого вышли, виден в списке своих чатов — иначе вернуться
         // в него невозможно (id чата негде взять).
         authenticateAs(NAME_1);
         List<MyChatResponse> myChats = chatService.getMyChats(PageRequest.of(0, 10));
@@ -157,7 +159,8 @@ public class ChatLeaveReturnFlowTest extends BaseSpringTestFull {
         Assertions.assertEquals(1, pairChatsCount(id1, id2));
     }
 
-    // Регистрирует пользователя и возвращает его id.
+    // Регистрирует пользователя и возвращает его id: тестовые данные
+    // заводятся через настоящий сервис.
     private Long register(String name) {
         return authService.register(RegisterRequest.builder()
                 .name(name)
@@ -185,6 +188,7 @@ public class ChatLeaveReturnFlowTest extends BaseSpringTestFull {
         return chatService.createChat(createChatRequest(id1, id2)).getId();
     }
 
+    // Запрос на создание чата для пары участников.
     private CreateChatRequest createChatRequest(Long id1, Long id2) {
         CreateChatRequest request = new CreateChatRequest();
         request.setFirstUserId(id1);
@@ -239,8 +243,7 @@ public class ChatLeaveReturnFlowTest extends BaseSpringTestFull {
     private void authenticateAs(String name) {
         Authentication authentication = Mockito.mock(Authentication.class);
         Mockito.doReturn(name).when(authentication).getName();
-        org.springframework.security.core.context.SecurityContext context =
-                SecurityContextHolder.createEmptyContext();
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
     }

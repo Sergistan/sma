@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -78,7 +79,7 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
         Long id1 = authService.register(userDto(NAME_1)).getId();
         Long id2 = authService.register(userDto(NAME_2)).getId();
 
-        // Ilya отправляет заявку Sergey.
+        // Подменяет текущего пользователя в SecurityContext (как делает JwtTokenFilter).
         authenticateAs(NAME_2);
         userService.sendFriendRequest(id1);
 
@@ -171,8 +172,7 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
 
     // Откат транзакции удаления друга: чат остаётся на месте, потому что
     // слушатель срабатывает только после успешного коммита (AFTER_COMMIT).
-    // Это и есть смысл такой схемы: неудачное удаление друга не должно
-    // уничтожить переписку пары.
+    // Неудачное удаление друга не должно уничтожить переписку пары.
     @Test
     void rollbackOfDeleteFriendKeepsChatAndFriendship() {
         Long id1 = authService.register(userDto(NAME_1)).getId();
@@ -186,7 +186,7 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
         Long chatId = createChat(id1, id2);
         Assertions.assertTrue(chatRepository.existsById(chatId));
 
-        // deleteFriend внутри внешней транзакции: после публикации события
+        // Метод deleteFriend внутри внешней транзакции: после публикации события
         // транзакция откатывается исключением.
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         Assertions.assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
@@ -214,10 +214,8 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
     }
 
     // Чистим за собой: сначала чаты (вместе со связями), затем связующие
-    // таблицы (FK не дают удалить пользователей раньше), затем самих
-    // пользователей. Чат в успешном сценарии уже удалён слушателем, но при
-    // откате или падении теста он остаётся — иначе следующий прогон нашёл бы
-    // его через findCommonChat и createChat отказал бы создавать чат.
+    // таблицы (FK не дают удалить пользователей раньше), затем самих пользователей.
+    // При откате чат остаётся — иначе следующий прогон нашёл бы его через findCommonChat.
     @AfterEach
     void cleanUp() {
         List<Long> chatIds = jdbcTemplate.queryForList(
@@ -271,7 +269,8 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
                 "select count(*) from users_chats where chats_id = ?", Integer.class, chatId);
     }
 
-    // DTO регистрации для authService.register.
+    // DTO регистрации для authService.register: пользователь заводится
+    // настоящим сервисом.
     private RegisterRequest userDto(String name) {
         return RegisterRequest.builder()
                 .name(name)
@@ -284,8 +283,7 @@ public class FriendDeletedEventFlowTest extends BaseSpringTestFull {
     private void authenticateAs(String name) {
         Authentication authentication = Mockito.mock(Authentication.class);
         Mockito.doReturn(name).when(authentication).getName();
-        org.springframework.security.core.context.SecurityContext context =
-                SecurityContextHolder.createEmptyContext();
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
     }

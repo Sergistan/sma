@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import java.security.Principal;
 
 /**
- * WebSocket (STOMP) эндпоинты чата.
+ * Эндпоинты чата по протоколу WebSocket (STOMP).
  * Отправитель всегда берётся из аутентифицированного Principal (JWT),
  * а чат — из адреса назначения фрейма, а не из тела сообщения: подменить
  * ни отправителя, ни чат клиент не может.
@@ -38,16 +38,19 @@ public class MessageController {
     // всем подряд: трафик видят только участники этого чата.
     private final SimpMessagingTemplate messagingTemplate;
 
+    // Проверка живости STOMP-эндпоинта: ответ приходит, если соединение
+    // и обработчик настроены правильно.
     @GetMapping("/start")
     public String start() {
         return "start";
     }
 
+    // Имя отправителя — это subject JWT (principal.getName()): подменить
+    // его клиент не может.
     @MessageMapping("/chats/{chatId}/messages")
     public void addMessage(@DestinationVariable Long chatId,
                            @Payload @Valid SendMessageRequest request,
                            Principal principal) {
-        // principal.getName() — это subject JWT, то есть настоящее имя отправителя.
         try {
             MessageResponse saved = messageService.addMessage(chatId, request, principal.getName());
             messagingTemplate.convertAndSend("/chat/" + chatId, saved);
@@ -56,12 +59,12 @@ public class MessageController {
         }
     }
 
+    // Источник правды — chatId из пути: телу фрейма доверять нельзя.
     @MessageMapping("/chats/{chatId}/messages/delete")
     public void deleteMessage(@DestinationVariable Long chatId,
                               @Payload @Valid DeleteMessageRequest request,
                               Principal principal) {
         try {
-            // chatId из пути — источник правды: телу фрейма доверять нельзя.
             DeleteMessageResponse deleted =
                     messageService.deleteMessage(chatId, request, principal.getName());
             messagingTemplate.convertAndSend("/chat/" + chatId, deleted);
@@ -70,12 +73,12 @@ public class MessageController {
         }
     }
 
+    // Источник правды — chatId из пути: телу фрейма доверять нельзя.
     @MessageMapping("/chats/{chatId}/messages/update")
     public void updateMessage(@DestinationVariable Long chatId,
                               @Payload @Valid UpdateMessageRequest request,
                               Principal principal) {
         try {
-            // chatId из пути — источник правды: телу фрейма доверять нельзя.
             UpdateMessageResponse updated =
                     messageService.updateMessage(chatId, request, principal.getName());
             messagingTemplate.convertAndSend("/chat/" + chatId, updated);

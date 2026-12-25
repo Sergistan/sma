@@ -32,5 +32,6 @@ public interface UserMapper {
     @Mapping(target = "friendRequests", ignore = true)
     User toEntity(RegisterRequest request);
 
+    // Список пользователей -> список ответов без паролей и хешей.
     List<UserResponse> toListResponse(List<User> users);
 }

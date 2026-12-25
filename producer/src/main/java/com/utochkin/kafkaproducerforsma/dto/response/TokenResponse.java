@@ -21,7 +21,7 @@ import java.io.Serializable;
 @Schema(description = "Пара токенов аутентификации")
 public class TokenResponse implements Serializable {
 
-    // Id залогиненного пользователя.
+    // Идентификатор залогиненного пользователя.
     @Schema(description = "Id пользователя", example = "1", type = "integer", format = "int64")
     private Long id;
 

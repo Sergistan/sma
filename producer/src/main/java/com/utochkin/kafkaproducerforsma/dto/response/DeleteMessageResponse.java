@@ -20,11 +20,11 @@ import java.io.Serializable;
 @Schema(description = "Ответ на удаление сообщения")
 public class DeleteMessageResponse implements Serializable {
 
-    // Id удалённого сообщения.
+    // Идентификатор удалённого сообщения.
     @Schema(description = "Id удалённого сообщения", example = "1", type = "integer", format = "int64")
     private Long messageId;
 
-    // Id чата, в котором было удалено сообщение.
+    // Идентификатор чата, в котором было удалено сообщение.
     @Schema(description = "Id чата", example = "1", type = "integer", format = "int64")
     private Long chatId;
 

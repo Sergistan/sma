@@ -41,6 +41,8 @@ public class PostController {
 
     private final PostService postService;
 
+    // Автор поста — владелец токена, а не отправитель запроса; приложенная
+    // картинка уходит в объектное хранилище, в посте хранится только её имя.
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Создание поста")
     @ApiResponses(value = {
@@ -56,6 +58,8 @@ public class PostController {
         return ResponseEntity.status(HttpStatus.CREATED).body(savedPost);
     }
 
+    // Пост читается чаще, чем меняется, поэтому результат кэшируется
+    // в сервисе, а ссылка на картинку выдаётся свежей.
     @GetMapping("/{postId}")
     @Operation(summary = "Получение поста по id")
     @ApiResponses(value = {
@@ -67,6 +71,8 @@ public class PostController {
         return ResponseEntity.ok(postService.getPost(postId));
     }
 
+    // Правка разрешена только автору; старая картинка удаляется из хранилища
+    // лишь при замене на новую, иначе правка текста стёрла бы изображение.
     @PutMapping(value = "/{postId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Изменение данных в посте")
     @ApiResponses(value = {
@@ -85,6 +91,8 @@ public class PostController {
         return ResponseEntity.ok(updatedPost);
     }
 
+    // Пост удаляется вместе с картинкой: иначе в хранилище копились бы
+    // объекты, на которые никто не ссылается.
     @DeleteMapping("/{postId}")
     @Operation(summary = "Удаление поста по id")
     @ApiResponses(value = {
@@ -99,6 +107,8 @@ public class PostController {
         return ResponseEntity.ok(String.format("Пост с id = %d удалён!", idDeletedPost));
     }
 
+    // Лента отдаётся постранично и сортируется по created_at: направление
+    // сортировки выбирает клиент, а посты достаются пачками.
     @GetMapping("/feed")
     @Operation(summary = "Получение ленты активности: собственные посты + посты пользователей, на которых подписан текущий пользователь")
     @ApiResponses(value = {
@@ -117,6 +127,8 @@ public class PostController {
         return ResponseEntity.ok(postService.getFeed(pageable));
     }
 
+    // Служебный список всех постов: доступен только администратору,
+    // проверка роли выполняется аннотацией @PreAuthorize.
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Получение всех постов из базы данных (доступно только пользователям с ролью ADMIN)")

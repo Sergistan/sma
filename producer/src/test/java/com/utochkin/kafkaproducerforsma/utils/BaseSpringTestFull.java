@@ -36,6 +36,9 @@ import java.util.UUID;
  * Контекст Spring помечен @DirtiesContext(AFTER_CLASS): после перезапуска
  * контейнеры получают новые порты, а закэшированный контекст держал бы
  * старые и подключался бы к мёртвым контейнерам.
+ *
+ * Гарантия класса: интеграционные тесты идут на настоящих Kafka и Redis,
+ * а состояние брокера и кэша не протекает между классами.
  */
 @SpringBootTest
 @Testcontainers
@@ -53,7 +56,7 @@ public class BaseSpringTestFull {
             .withCommand("redis-server", "--requirepass", "testpassword")
             .withExposedPorts(6379);
 
-    // protected: outbox-тест читает консьюмер напрямую (поиск записи по eventId).
+    // Уровень protected: outbox-тест читает консьюмер напрямую (поиск записи по eventId).
     protected static Consumer<Long, String> kafkaConsumer;
 
     // Читает одно сообщение из топика (используется тестами продюсера и листенера).
@@ -84,6 +87,8 @@ public class BaseSpringTestFull {
         kafkaConsumer = prepareConsumer();
     }
 
+    // Тестовый потребитель Kafka с уникальной группой: смещение начинается
+    // с начала, поэтому тесты читают только свои записи.
     static private Consumer<Long, String> prepareConsumer() {
         // Имя группы уникально на каждый запуск: в группе не остаются offset'ы
         // прошлых прогонов, поэтому тест всегда читает свежие записи.

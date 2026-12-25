@@ -24,26 +24,25 @@ import java.io.IOException;
 public class JwtTokenFilter extends GenericFilterBean {
     private final JwtTokenProvider jwtTokenProvider;
 
+    // Кладёт Authentication в SecurityContext, если заголовок Authorization
+    // содержит валидный access-токен; при ошибке JWT запрос продолжается
+    // анонимным (дальше решает цепочка авторизации).
     @Override
     public void doFilter(final ServletRequest servletRequest, final ServletResponse servletResponse,
                          final FilterChain filterChain) throws ServletException, IOException {
-        String bearerToken = ((HttpServletRequest) servletRequest)
-                .getHeader("Authorization");
+        String bearerToken = ((HttpServletRequest) servletRequest).getHeader("Authorization");
         if (bearerToken != null && bearerToken.startsWith("Bearer ")) {
             bearerToken = bearerToken.substring(7);
         }
         try {
-            if (bearerToken != null
-                    && jwtTokenProvider.validateAccessToken(bearerToken)) {
-                Authentication authentication
-                        = jwtTokenProvider.getAuthentication(bearerToken);
+            if (bearerToken != null && jwtTokenProvider.validateAccessToken(bearerToken)) {
+                Authentication authentication = jwtTokenProvider.getAuthentication(bearerToken);
                 if (authentication != null) {
-                    SecurityContextHolder.getContext()
-                            .setAuthentication(authentication);
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
                 }
             }
         } catch (Exception e) {
-            log.debug("JWT-аутентификация пропущена: {}", e.getMessage());
+            log.debug("Проверка JWT пропущена: {}", e.getMessage());
         }
         filterChain.doFilter(servletRequest, servletResponse);
     }

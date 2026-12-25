@@ -19,7 +19,7 @@ import java.io.Serializable;
 @Schema(description = "Пользователь")
 public class UserResponse implements Serializable {
 
-    // Id пользователя; назначается БД.
+    // Идентификатор пользователя; назначается БД.
     @Schema(description = "Id пользователя", example = "1", type = "integer", format = "int64")
     private Long id;
 

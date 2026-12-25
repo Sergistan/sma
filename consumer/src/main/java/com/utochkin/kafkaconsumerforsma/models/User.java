@@ -36,6 +36,7 @@ public class User implements Serializable {
     @Column(name = "password", nullable = false, length = 255)
     private String password;
 
+    // Электронная почта пользователя: именно на неё уходят уведомления о постах.
     @Column(name = "email", nullable = false, unique = true, length = 255)
     private String email;
 

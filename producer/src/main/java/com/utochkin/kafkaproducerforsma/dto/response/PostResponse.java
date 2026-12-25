@@ -23,7 +23,7 @@ import java.time.LocalDateTime;
 @Schema(description = "Пост")
 public class PostResponse implements Serializable {
 
-    // Id поста; назначается БД.
+    // Идентификатор поста; назначается БД.
     @Schema(description = "Id поста", example = "1", type = "integer", format = "int64")
     private Long id;
 

@@ -45,7 +45,7 @@ public class AppConfig {
     public OpenAPI openAPI() {
         Server server = new Server();
         server.setUrl("http://localhost:8080");
-        server.description("local server");
+        server.description("Локальный сервер");
         return new OpenAPI()
                 .servers(List.of(server))
                 .addSecurityItem(new SecurityRequirement()
@@ -80,9 +80,9 @@ public class AppConfig {
         return configuration.getAuthenticationManager();
     }
 
-    // JwtTokenProvider приходит ПАРАМЕТРОМ метода, а не полем конфигурации:
-    // иначе возникает цикл AppConfig -> JwtTokenProvider -> UserServiceImpl
-    // -> PasswordEncoder (бин AppConfig). При параметре метода
+    // Зависимость JwtTokenProvider приходит ПАРАМЕТРОМ метода, а не полем
+    // конфигурации: иначе возникает цикл AppConfig -> JwtTokenProvider ->
+    // UserServiceImpl -> PasswordEncoder (бин AppConfig). При параметре метода
     // Spring сначала создаёт сам конфиг и его простые бины, и только потом
     // разрешает зависимость фильтра. @Lazy для этого не нужен.
     @Bean
@@ -118,14 +118,17 @@ public class AppConfig {
                                             response.getWriter()
                                                     .write("Доступ запрещён.");
                                         }))
-                // /ws/** остаётся публичным: HTTP-хендшейк открыт, но сама STOMP-сессия
-                // аутентифицируется интерцептором AuthChannelInterceptor на CONNECT.
-                // /actuator/health открыт, чтобы Docker HEALTHCHECK мог проверять приложение.
+                // Эндпоинт /ws/** остаётся публичным: HTTP-хендшейк открыт, но сама
+                // STOMP-сессия аутентифицируется интерцептором AuthChannelInterceptor
+                // на CONNECT.
+                // Эндпоинт /actuator/health открыт, чтобы Docker HEALTHCHECK мог
+                // проверять приложение.
                 .authorizeHttpRequests(configurer ->
-                        // /v3/api-docs.yaml отдельно: слэш-паттерн /v3/api-docs/**
-                        // не покрывает вариант с расширением .yaml.
-                        // /swagger-ui.html — входной редирект на /swagger-ui/index.html:
-                        // паттерн /swagger-ui/** его тоже не покрывает (путь без слэша).
+                        // Путь /v3/api-docs.yaml обрабатывается отдельно: слэш-паттерн
+                        // /v3/api-docs/** не покрывает вариант с расширением .yaml.
+                        // Путь /swagger-ui.html обрабатывается отдельно: это входной
+                        // редирект на /swagger-ui/index.html — паттерн /swagger-ui/**
+                        // его тоже не покрывает (путь без слэша).
                         // Списки всех постов/пользователей/чатов — только ADMIN.
                         // Правила привязаны к HTTP-методу: POST /api/v1/posts
                         // (создание поста) остаётся доступным обычным пользователям.

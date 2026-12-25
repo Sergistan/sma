@@ -25,6 +25,9 @@ import static org.mockito.Mockito.when;
 /**
  * Юнит-тесты общего компонента текущего пользователя: имя берётся из
  * security-контекста, сущность — из БД.
+ *
+ * Гарантия класса: текущий пользователь всегда разрешается в сущность БД по
+ * имени из контекста, а отсутствие аккаунта даёт понятную доменную ошибку.
  */
 @ExtendWith(MockitoExtension.class)
 class CurrentUserProviderTest {
@@ -39,15 +42,16 @@ class CurrentUserProviderTest {
     private Authentication authentication;
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    // SecurityContextHolder — thread-local: мок-контекст, оставленный после
-    // теста, «протекает» в тесты, идущие позже в том же потоке. Чистим.
+    // Очистка thread-local SecurityContextHolder: мок-контекст, оставшийся
+    // после теста, «протекает» в тесты, идущие позже в том же потоке.
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
     }
 
+    // Пользователь найден по имени из security-контекста: компонент отдаёт
+    // именно ту сущность БД, которая лежит под этим именем.
     @Test
-    // Пользователь найден по имени из security-контекста.
     void currentUser() {
         User user = User.builder()
                 .id(1L)
@@ -66,8 +70,9 @@ class CurrentUserProviderTest {
         Assertions.assertEquals(user, currentUserProvider.currentUser());
     }
 
+    // Пользователя нет в БД -> UserNotFoundException (HTTP 404): вызывающий
+    // узнаёт, что аккаунта не существует, а не получает пустой ответ.
     @Test
-    // Пользователя нет в БД -> UserNotFoundException (HTTP 404).
     void currentUserNotFound() {
         doReturn("Ghost").when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();

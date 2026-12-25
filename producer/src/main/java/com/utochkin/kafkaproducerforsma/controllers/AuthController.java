@@ -36,6 +36,11 @@ public class AuthController {
 
     private final AuthService authService;
 
+    // Проверку учётных данных делает сервис аутентификации: контроллер лишь
+    // отдаёт клиенту выданную пару access/refresh токенов.
+    // Аннотация Swagger @RequestBody (описание тела запроса в Swagger UI)
+    // указывается полным именем: одноимённую аннотацию Spring уже импортировал,
+    // и обе с одним коротким именем в одном файле не уживаются.
     @PostMapping("/login")
     @Operation(summary = "Аутентификация пользователя")
     @ApiResponses(value = {
@@ -48,6 +53,8 @@ public class AuthController {
         return ResponseEntity.ok(login);
     }
 
+    // Пароль хешируется в сервисе, а наружу уходит DTO без пароля:
+    // учётные данные клиенту возвращаться не должны.
     @PostMapping("/register")
     @Operation(summary = "Регистрация пользователя")
     @ApiResponses(value = {
@@ -61,6 +68,8 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(userCreated);
     }
 
+    // Обмен refresh-токена на новую пару: клиент продлевает сессию после
+    // истечения access-токена, не вводя пароль заново.
     @PostMapping("/refresh")
     @Operation(summary = "Обновление токена аутентификации и токена обновления")
     @ApiResponses(value = {

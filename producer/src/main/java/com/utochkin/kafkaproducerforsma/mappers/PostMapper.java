@@ -28,7 +28,7 @@ public interface PostMapper {
     PostResponse toResponse(Post post);
 
     // Сущность -> Kafka-событие: в отличие от ответа, событие несёт внутреннее
-    // имя объекта картинки (imageName) и eventId для дедупликации у consumer'а.
+    // имя объекта картинки (imageName) и eventId для дедупликации в consumer'е.
     @Mapping(target = "authorName", expression = "java(post.getUser().getName())")
     @Mapping(target = "imageLink", ignore = true)
     @Mapping(target = "eventId", ignore = true)
@@ -44,9 +44,8 @@ public interface PostMapper {
     Post toEntity(PostRequest request);
 
     // Правка поста: переносит текст запроса в существующую сущность.
-    // id, user, createdAt и imageName не затрагиваются: имя картинки меняет
-    // только сервис (замена файла), а created_at — дата создания, и при
-    // правке она не сбрасывается, иначе пост «прыгал» бы в начало ленты.
+    // id, user, createdAt и imageName не затрагиваются: картинку меняет только
+    // сервис, а created_at при правке не сбрасывается, иначе пост «прыгал» бы.
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "imageName", ignore = true)

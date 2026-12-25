@@ -21,11 +21,11 @@ import java.time.LocalDateTime;
 @Schema(description = "Сообщение чата")
 public class MessageResponse implements Serializable {
 
-    // Id сообщения; назначается БД.
+    // Идентификатор сообщения; назначается БД.
     @Schema(description = "Id сообщения", example = "1", type = "integer", format = "int64")
     private Long id;
 
-    // Id чата, в котором находится сообщение.
+    // Идентификатор чата, в котором находится сообщение.
     @Schema(description = "Id чата", example = "1", type = "integer", format = "int64")
     private Long chatId;
 

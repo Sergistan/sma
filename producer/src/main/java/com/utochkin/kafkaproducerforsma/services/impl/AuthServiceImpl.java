@@ -40,7 +40,7 @@ public class AuthServiceImpl implements AuthService {
     @Transactional
     @Override
     public UserResponse register(RegisterRequest request) {
-        // users.name в БД уникально: проверяем заранее и отдаём 400 вместо 500.
+        // Уникальность users.name в БД: проверяем заранее и отдаём 400 вместо 500.
         if (userRepository.findByName(request.getName()).isPresent()) {
             throw new BadInputDataException(String.format("Пользователь с именем %s уже существует", request.getName()));
         }

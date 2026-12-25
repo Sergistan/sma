@@ -31,7 +31,7 @@ public class RustfsConfig {
                 .endpoint(rustfsProperties.getUrl())
                 .credentials(rustfsProperties.getAccessKey(),
                         rustfsProperties.getSecretKey())
-                // Region фиксируется явно: иначе SDK перед каждой подписью
+                // Регион (region) задаётся явно: иначе SDK перед каждой подписью
                 // запроса ходит за GetBucketLocation на свой endpoint.
                 .region(REGION)
                 .build();
@@ -39,7 +39,7 @@ public class RustfsConfig {
 
     // Подпись presigned-ссылки считается локально (сетевых запросов нет),
     // поэтому endpoint этого клиента задаёт хост, который попадёт в ссылку.
-    // Region обязателен по той же причине: без него SDK попытается сходить
+    // Регион обязателен по той же причине: без него SDK попытается сходить
     // за GetBucketLocation на внешний адрес, недоступный из контейнера.
     @Bean
     public MinioClient presignRustfsClient() {
@@ -51,5 +51,7 @@ public class RustfsConfig {
                 .build();
     }
 
+    // Регион S3-совместимого хранилища: us-east-1 — значение по умолчанию
+    // для RustFS.
     private static final String REGION = "us-east-1";
 }

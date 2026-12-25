@@ -86,7 +86,7 @@ public class MessageServiceImpl implements MessageService {
 
         Message message = requireOwnedMessage(request.getId(), sender, chatId);
 
-        // Managed-сущность: изменённый текст уйдёт в БД dirty checking'ом
+        // Сущность managed: изменённый текст уйдёт в БД dirty checking'ом
         // при коммите транзакции, явный save не нужен.
         Message updatedMessage = messageMapper.update(message, request);
 

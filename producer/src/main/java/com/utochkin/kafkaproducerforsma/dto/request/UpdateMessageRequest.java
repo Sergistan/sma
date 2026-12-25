@@ -24,7 +24,7 @@ import java.io.Serializable;
 @Schema(description = "Запрос на редактирование сообщения")
 public class UpdateMessageRequest implements Serializable {
 
-    // Id редактируемого сообщения (обязательно).
+    // Идентификатор редактируемого сообщения (обязательно).
     @Schema(description = "Id редактируемого сообщения", example = "1", type = "integer", format = "int64")
     @NotNull(message = "Id сообщения не должен быть null.")
     @Positive(message = "Id сообщения должен быть положительным числом.")

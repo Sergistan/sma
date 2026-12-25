@@ -23,11 +23,11 @@ import lombok.Setter;
 @EqualsAndHashCode
 public class ChatParticipantId {
 
-    // Id чата.
+    // Идентификатор чата.
     @Column(name = "chats_id")
     private Long chatId;
 
-    // Id пользователя.
+    // Идентификатор пользователя.
     @Column(name = "user_id")
     private Long userId;
 }

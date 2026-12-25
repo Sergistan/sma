@@ -22,13 +22,13 @@ import java.io.Serializable;
 @Schema(description = "Запрос на создание чата")
 public class CreateChatRequest implements Serializable {
 
-    // Id первого участника чата (обязательно).
+    // Идентификатор первого участника чата (обязательно).
     @Schema(description = "Id первого пользователя в чате", example = "1", type = "integer", format = "int64")
     @NotNull(message = "FirstUserId не должен быть null.")
     @Positive(message = "FirstUserId должен быть положительным числом.")
     private Long firstUserId;
 
-    // Id второго участника чата (обязательно).
+    // Идентификатор второго участника чата (обязательно).
     @Schema(description = "Id второго пользователя в чате", example = "2", type = "integer", format = "int64")
     @NotNull(message = "SecondUserId не должен быть null.")
     @Positive(message = "SecondUserId должен быть положительным числом.")

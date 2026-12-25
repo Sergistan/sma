@@ -7,6 +7,8 @@ package com.utochkin.kafkaproducerforsma.exceptions;
  */
 public class StorageException extends RuntimeException {
 
+    // Причина сохраняется вместе с сообщением: без неё в логах нет стектрейса,
+    // и сбой хранилища невозможно расследовать.
     public StorageException(String message, Throwable cause) {
         super(message, cause);
     }

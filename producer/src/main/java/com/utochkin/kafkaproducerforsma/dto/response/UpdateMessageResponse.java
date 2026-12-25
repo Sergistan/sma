@@ -21,11 +21,11 @@ import java.io.Serializable;
 @Schema(description = "Ответ на редактирование сообщения")
 public class UpdateMessageResponse implements Serializable {
 
-    // Id отредактированного сообщения.
+    // Идентификатор отредактированного сообщения.
     @Schema(description = "Id отредактированного сообщения", example = "1", type = "integer", format = "int64")
     private Long id;
 
-    // Id чата, в котором находится сообщение.
+    // Идентификатор чата, в котором находится сообщение.
     @Schema(description = "Id чата", example = "1", type = "integer", format = "int64")
     private Long chatId;
 

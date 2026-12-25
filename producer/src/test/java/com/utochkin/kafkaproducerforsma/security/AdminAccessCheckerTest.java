@@ -21,6 +21,10 @@ import static org.mockito.Mockito.when;
  * Юнит-тесты общей проверки прав администратора: решение принимается
  * одним запросом existsByNameAndRole, а не сравнением со списком всех
  * имён администраторов.
+ *
+ * Гарантия класса: доступ администратора подтверждается ролью из БД,
+ * поэтому посторонний получает отказ, а решение не зависит от списка
+ * администраторов, зашитого в коде.
  */
 @ExtendWith(MockitoExtension.class)
 class AdminAccessCheckerTest {
@@ -34,16 +38,17 @@ class AdminAccessCheckerTest {
     @Mock
     private Authentication authentication;
 
-    // SecurityContextHolder — thread-local: мок-контекст, оставленный после
-    // теста, «протекает» в тесты, идущие позже в том же потоке (например,
-    // JwtTokenFilter пишет аутентификацию в мок, и она теряется). Чистим.
+    // Очистка thread-local SecurityContextHolder: мок-контекст, оставшийся
+    // после теста, «протекает» в тесты, идущие позже в том же потоке
+    // (например, JwtTokenFilter пишет аутентификацию в мок, и она теряется).
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
     }
 
+    // Администратор проходит проверку: роль подтверждена запросом
+    // existsByNameAndRole, поэтому ForbiddenException не бросается.
     @Test
-    // Администратор проходит проверку без исключения.
     void adminAllowed() {
         doReturn("Tom").when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();
@@ -54,8 +59,9 @@ class AdminAccessCheckerTest {
         Assertions.assertDoesNotThrow(() -> adminAccessChecker.checkAdminAccess());
     }
 
+    // Не-администратор отклоняется: роль не подтверждена, поэтому
+    // бросается ForbiddenException (HTTP 403) вместо успешного ответа.
     @Test
-    // Не-администратор -> Forbidden.
     void notAdminForbidden() {
         doReturn("Sergey").when(authentication).getName();
         doReturn(authentication).when(securityContext).getAuthentication();

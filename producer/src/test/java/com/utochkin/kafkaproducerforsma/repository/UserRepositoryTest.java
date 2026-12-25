@@ -16,8 +16,16 @@ import org.springframework.test.context.ActiveProfiles;
 import java.util.List;
 import java.util.Optional;
 
-// Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
-// схему Liquibase — тесты не зависят от содержимого локальной БД.
+/**
+ * Интеграционные тесты репозитория пользователей на настоящем postgres.
+ *
+ * Профиль "it" поднимает одноразовый postgres в testcontainers и применяет
+ * схему Liquibase — тесты не зависят от содержимого локальной БД.
+ *
+ * Проверяются гарантии выборки: поиск по имени, проверка существования
+ * пары «имя + роль» и постраничная выдача друзей и подписчиков с общим
+ * количеством записей.
+ */
 @ActiveProfiles("it")
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -26,8 +34,9 @@ class UserRepositoryTest {
     private UserRepository userRepository;
     PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
+    // Поиск пользователя по имени: сохранённый пользователь находится
+    // запросом findByName, который зовут сервисы профиля и чатов.
     @Test
-    // Поиск пользователя по имени.
     void findByName() {
         User user = User.builder()
                 .id(1L)
@@ -43,15 +52,17 @@ class UserRepositoryTest {
         Assertions.assertEquals(userFromRepository, savedUser);
     }
 
+    // Неизвестное имя -> пустой Optional: сервис отличает «пользователя нет»
+    // от пустого результата и не падает при отсутствии записи.
     @Test
-    // Неизвестное имя -> пустой Optional.
     void findByNameUserNotFound() {
         Assertions.assertEquals(Optional.empty(), userRepository.findByName("Kate"));
     }
 
 
+    // Существует ли пользователь с именем и ролью: один запрос exists
+    // отвечает на вопрос о наличии администратора без загрузки сущности.
     @Test
-    // Существует ли пользователь с именем и ролью: один запрос exists.
     void existsByNameAndRole() {
         User userAdmin = User.builder()
                 .id(4L)
@@ -70,8 +81,9 @@ class UserRepositoryTest {
         Assertions.assertFalse(userRepository.existsByNameAndRole("Kate", Role.ROLE_ADMIN));
     }
 
+    // Администраторов нет -> false: проверка прав не должна давать true по
+    // умолчанию, иначе любой пользователь стал бы админом.
     @Test
-    // Администраторов нет -> false.
     void existsByNameAndRoleWhenNoAdmins() {
         Optional<User> user = userRepository.findByName("Tom");
         if (user.isPresent()) {
@@ -81,9 +93,9 @@ class UserRepositoryTest {
         Assertions.assertFalse(userRepository.existsByNameAndRole("Tom", Role.ROLE_ADMIN));
     }
 
-    @Test
     // Друзья пользователя постранично: страницы по одному, сортировка по id.
     // id не задаём вручную: у User стратегия IDENTITY, ключ выдаёт БД.
+    @Test
     void findFriendsByUserId() {
         User user1 = userRepository.save(User.builder()
                 .name("FriendA")
@@ -118,8 +130,9 @@ class UserRepositoryTest {
         Assertions.assertEquals(List.of(user3), secondPage.getContent());
     }
 
+    // Подписчики пользователя постранично с общим количеством: общее число
+    // нужно для счётчика подписчиков в профиле.
     @Test
-    // Подписчики пользователя постранично с общим количеством.
     void findFollowersByUserId() {
         User user1 = userRepository.save(User.builder()
                 .name("FollowerA")

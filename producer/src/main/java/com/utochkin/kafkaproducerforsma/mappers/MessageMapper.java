@@ -36,11 +36,9 @@ public interface MessageMapper {
     @Mapping(target = "chat", expression = "java(chat)")
     Message toMessage(SendMessageRequest request, User sender, Chat chat);
 
-    // sentAt игнорируется намеренно: редактирование сообщения не должно менять
-    // исходное время его создания; id — первичный ключ, обновлению не подлежит.
-    // text задаётся обычным маппингом (source, а не expression): на выражения
-    // MapStruct не генерирует null-проверки, поэтому class-level стратегии
-    // здесь работают по-настоящему — null в updatedText не затирает старый текст.
+    // Поле sentAt игнорируется намеренно: редактирование не меняет исходное
+    // время создания. Текст маппится через source, а не expression: на
+    // выражения MapStruct не генерирует null-проверки, и null не затирает текст.
     @Mapping(target = "text", source = "request.updatedText")
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "sentAt", ignore = true)
@@ -48,8 +46,8 @@ public interface MessageMapper {
     @Mapping(target = "chat", ignore = true)
     Message update(@MappingTarget Message message, UpdateMessageRequest request);
 
-    // sentAt маппится из сущности автоматически по имени поля; генерировать его
-    // заново нельзя — иначе каждый ответ возвращал бы текущее время.
+    // Поле sentAt маппится из сущности автоматически по имени поля: генерировать
+    // его заново нельзя, иначе каждый ответ возвращал бы текущее время.
     @Mapping(target = "chatId", expression = "java(message.getChat().getId())")
     @Mapping(target = "senderName", expression = "java(message.getSender().getName())")
     MessageResponse toResponse(Message message);
@@ -61,5 +59,6 @@ public interface MessageMapper {
     @Mapping(target = "updated", ignore = true)
     UpdateMessageResponse toUpdateResponse(Message message);
 
+    // Список сообщений -> список ответов для ленты чата.
     List<MessageResponse> toListResponse(List<Message> messages);
 }

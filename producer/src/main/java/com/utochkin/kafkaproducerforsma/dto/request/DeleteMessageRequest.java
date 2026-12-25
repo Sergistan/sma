@@ -22,7 +22,7 @@ import java.io.Serializable;
 @Schema(description = "Запрос на удаление сообщения")
 public class DeleteMessageRequest implements Serializable {
 
-    // Id удаляемого сообщения (обязательно).
+    // Идентификатор удаляемого сообщения (обязательно).
     @Schema(description = "Id удаляемого сообщения", example = "1", type = "integer", format = "int64")
     @NotNull(message = "Id сообщения не должен быть null.")
     @Positive(message = "Id сообщения должен быть положительным числом.")
