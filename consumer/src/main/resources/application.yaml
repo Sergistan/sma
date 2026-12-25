@@ -18,7 +18,7 @@ spring:
     bootstrap-servers: localhost:9092
     consumer:
       # Имя группы консьюмеров: смещения привязаны к нему, повторы доставки
-      # при ребалансе групп обрабатываются идемпотентно (processed_messages).
+      # при ребалансе групп обрабатываются идемпотентно (notification_deliveries).
       group-id: "sma-consumer-group"
   config:
     # ./.env — запуск jar из корня репозитория; ../.env — запуск из IDE
@@ -43,6 +43,13 @@ sma:
     topic-notification-user: topic-notification-user
     listener:
       auto-startup: true
+  notification:
+    # Строки доставки (notification_deliveries) хранятся неделю: этого
+    # достаточно, чтобы повторная доставка события (ребаланс, ретрай)
+    # узнала, что письмо уже ушло. Старые доставленные строки удаляет
+    # планировщик NotificationDeliveryCleanup.
+    retention-days: 7
+    cleanup-cron: "0 0 13 * * *"
 
 management:
   endpoints:

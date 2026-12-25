@@ -8,7 +8,8 @@ spring:
       # ВНУТРИ одной сессии продюсера. Это НЕ идемпотентность приложения:
       # релей outbox работает в режиме at-least-once и после падения между
       # send и пометкой sentAt отправит событие повторно уже в новой сессии.
-      # Дубли гасит consumer — дедуп по eventId в processed_messages.
+      # Дубли гасит consumer — дедуп по паре (событие, подписчик)
+      # в таблице notification_deliveries.
       acks: all
       properties:
         enable.idempotence: true

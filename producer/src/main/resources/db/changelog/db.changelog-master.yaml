@@ -36,7 +36,7 @@ databaseChangeLog:
       file: /tables/outbox.sql
       relativeToChangeLogFile: true
   - include:
-      file: /tables/processed_messages.sql
+      file: /tables/notification_deliveries.sql
       relativeToChangeLogFile: true
   - include:
       file: /tables/drop_image_link.sql

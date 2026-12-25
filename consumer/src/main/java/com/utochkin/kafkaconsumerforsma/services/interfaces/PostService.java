@@ -7,5 +7,6 @@ import com.utochkin.common.dto.PostCreatedEvent;
  */
 public interface PostService {
 
+    // Уведомление подписчиков автора о новом посте: id автора и само событие.
     void notifySubscribersAboutPost(Long authorId, PostCreatedEvent event);
 }
